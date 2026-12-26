@@ -1,0 +1,9 @@
+ValkyrieAsistan Kurulum Notu
+==========================
+1. Bu ZIP dosyasını telefonunda 'Buraya Çıkart / Extract' ile aç.
+2. Çıkan ValkyrieAsistan klasörünün içine iki karakter görselini de aynı isimle koy:
+   - 1000247258.jpg  (Ana Ekran karakteri)
+   - 1000247257.jpg  (Gardiyan Modu karakteri)
+   (İstersen Ana Ekran'daki üstteki görsel butonundan galeriden de seçebilirsin.)
+3. TrebEdit uygulamasını aç, ValkyrieAsistan klasöründeki index.html dosyasını seç ve önizlemeyi başlat.
+4. Sağ alttaki 'Modlar' tuşu gardiyan.html ekranına, oradaki 'Ana Ekran' tuşu index.html ekranına geçer.
