@@ -51,6 +51,7 @@ public class MainActivity extends Activity {
     private Komutlar komutlar;
     private boolean izinSorulduMu;
     private boolean rehberIstendi;
+    private boolean widgetSesi;
     private WebView web;
 
     @Override
@@ -226,6 +227,12 @@ public class MainActivity extends Activity {
 
     // Arka plandan "kamerayla tara" denince
     private void gelenKomut() {
+        if (SentinelWidget.DINLE.equals(getIntent().getAction())) { // widget mikrofonu
+            getIntent().setAction(Intent.ACTION_MAIN);
+            widgetSesi = true;
+            sesDinle();
+            return;
+        }
         String soz = getIntent().getStringExtra("komut");
         if (soz == null) return;
         getIntent().removeExtra("komut");
@@ -309,6 +316,14 @@ public class MainActivity extends Activity {
 
     private void sesSonucu(String metin) {
         String deger = metin == null ? "null" : JSONObject.quote(metin);
+        if (widgetSesi) { // sayfadaki mikrofona basılmadı, sözü doğrudan komut kutusuna gönder
+            widgetSesi = false;
+            if (metin != null) {
+                web.evaluateJavascript("(function(){var g=document.getElementById('cmdInput');"
+                        + "if(g&&window.sendCmd){g.value=" + deger + ";window.sendCmd();}})();", null);
+            }
+            return;
+        }
         web.evaluateJavascript("window.__sesSonucu && window.__sesSonucu(" + deger + ");", null);
     }
 
