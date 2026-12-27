@@ -1,13 +1,19 @@
 package com.sentinel.app;
 
+import android.app.SearchManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.hardware.camera2.CameraCharacteristics;
 import android.hardware.camera2.CameraManager;
+import android.media.AudioManager;
 import android.net.Uri;
+import android.os.BatteryManager;
 import android.provider.AlarmClock;
+import android.provider.MediaStore;
+import android.provider.Settings;
+import android.view.KeyEvent;
 
 import java.util.Locale;
 import java.util.regex.Matcher;
@@ -37,6 +43,8 @@ final class Komutlar {
             if (s.matches("(tara|bunu tara|bu ne)") || s.matches(".*\\bkamera(yla|dan| ile)\\b.*(tara|bak|oku|ne).*")) {
                 return KAMERA;
             }
+            String ek = telefon(s);
+            if (ek != null) return ek;
             Matcher alarm = Pattern.compile("(\\d{1,2})(?:[: ](\\d{2}))?").matcher(s);
             if (s.contains("alarm") && s.contains("kur") && alarm.find()) {
                 int saat = Integer.parseInt(alarm.group(1));
@@ -61,6 +69,105 @@ final class Komutlar {
             return "Bunu yapamadım.";
         }
         return null;
+    }
+
+    /** Ses, parlaklık, zamanlayıcı, müzik, pil ve ayar ekranları. */
+    private String telefon(String s) {
+        AudioManager am = (AudioManager) c.getSystemService(Context.AUDIO_SERVICE);
+        Matcher sayi = Pattern.compile("\\d{1,3}").matcher(s);
+        Integer n = sayi.find() ? Integer.parseInt(sayi.group()) : null;
+
+        // Zamanlayıcı: "5 dakikalık zamanlayıcı kur"
+        if (s.matches(".*(zamanlayıcı|geri sayım|sayaç).*") && s.matches(".*(kur|başlat).*")) {
+            int sure = 0;
+            Matcher z = Pattern.compile("(\\d{1,3}) ?(saat|dakika|saniye)").matcher(s);
+            while (z.find()) {
+                int carpan = z.group(2).equals("saat") ? 3600 : z.group(2).equals("dakika") ? 60 : 1;
+                sure += Integer.parseInt(z.group(1)) * carpan;
+            }
+            if (sure < 1 || sure > 86400) return "Kaç dakikalık olsun? Örneğin: 5 dakikalık zamanlayıcı kur.";
+            ac(new Intent(AlarmClock.ACTION_SET_TIMER)
+                    .putExtra(AlarmClock.EXTRA_LENGTH, sure)
+                    .putExtra(AlarmClock.EXTRA_SKIP_UI, true));
+            return "Zamanlayıcı kuruldu.";
+        }
+
+        // Ses seviyesi: "sesi aç", "sesi kıs", "sesi yüzde 50 yap", "sesi kapat"
+        if (s.matches("(medya |müzik )?(sesi|sesini|ses seviyesini) .*")) {
+            int akis = AudioManager.STREAM_MUSIC;
+            int enCok = am.getStreamMaxVolume(akis);
+            if (n != null && n <= 100) am.setStreamVolume(akis, Math.round(enCok * n / 100f), AudioManager.FLAG_SHOW_UI);
+            else if (s.matches(".*(kapat|sustur)")) am.setStreamVolume(akis, 0, AudioManager.FLAG_SHOW_UI);
+            else if (s.matches(".*(sonuna kadar|fulle|en yükseğe).*")) am.setStreamVolume(akis, enCok, AudioManager.FLAG_SHOW_UI);
+            else if (s.matches(".*(kıs|azalt|düşür)")) kaydir(am, akis, -2);
+            else if (s.matches(".*(aç|artır|yükselt)")) kaydir(am, akis, 2);
+            else return null;
+            return "-";
+        }
+
+        // Parlaklık: ilk seferde Android'den izin gerekir
+        if (s.matches("(ekran )?(parlaklığı|parlaklığını) .*")) {
+            if (!Settings.System.canWrite(c)) {
+                ac(new Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:" + c.getPackageName())));
+                return "Parlaklık için açılan ekranda izin verin, sonra tekrar söyleyin.";
+            }
+            int simdi = Settings.System.getInt(c.getContentResolver(), Settings.System.SCREEN_BRIGHTNESS, 128);
+            int yeni;
+            if (n != null && n <= 100) yeni = Math.round(255 * n / 100f);
+            else if (s.matches(".*(kıs|azalt|düşür)")) yeni = simdi - 50;
+            else if (s.matches(".*(aç|artır|yükselt)")) yeni = simdi + 50;
+            else return null;
+            Settings.System.putInt(c.getContentResolver(), Settings.System.SCREEN_BRIGHTNESS_MODE,
+                    Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL);
+            Settings.System.putInt(c.getContentResolver(), Settings.System.SCREEN_BRIGHTNESS,
+                    Math.max(5, Math.min(255, yeni)));
+            return "Parlaklık ayarlandı.";
+        }
+
+        // Müzik
+        if (s.matches("(müziği|şarkıyı|videoyu) (durdur|duraklat|kapat)")) return medya(am, KeyEvent.KEYCODE_MEDIA_PAUSE);
+        if (s.matches("((müziğe|şarkıya) devam( et)?|(müziği|şarkıyı) (başlat|devam ettir))")) return medya(am, KeyEvent.KEYCODE_MEDIA_PLAY);
+        if (s.matches("sonraki (şarkı|parça)(ya geç)?")) return medya(am, KeyEvent.KEYCODE_MEDIA_NEXT);
+        if (s.matches("önceki (şarkı|parça)(ya geç)?")) return medya(am, KeyEvent.KEYCODE_MEDIA_PREVIOUS);
+        Matcher cal = Pattern.compile("((.+) )?(çal|müzik aç)").matcher(s);
+        if (cal.matches()) {
+            String arama = cal.group(2) == null ? "" : cal.group(2).replaceFirst(" ?(şarkısını|şarkısı|müziği|müzik)$", "");
+            ac(new Intent(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH)
+                    .putExtra(MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/*")
+                    .putExtra(SearchManager.QUERY, arama));
+            return "-";
+        }
+
+        // Pil
+        if (s.matches(".*(pil|şarj).*(kaç|durumu|ne kadar|yüzde).*")) {
+            BatteryManager b = (BatteryManager) c.getSystemService(Context.BATTERY_SERVICE);
+            return "Pil yüzde " + b.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) + ".";
+        }
+
+        // Android uygulamaların bunları doğrudan açıp kapatmasına izin vermez, ayar ekranı açılır
+        Matcher ayar = Pattern.compile("(wifi|wi-fi|bluetooth|mobil veri|uçak modu|konum)(yi|u|nu)? (aç|kapat|ayarları|ayarlarını aç)").matcher(s);
+        if (ayar.matches()) {
+            String ad = ayar.group(1);
+            String ekran = ad.startsWith("wi") ? Settings.ACTION_WIFI_SETTINGS
+                    : ad.equals("bluetooth") ? Settings.ACTION_BLUETOOTH_SETTINGS
+                    : ad.equals("mobil veri") ? Settings.ACTION_DATA_ROAMING_SETTINGS
+                    : ad.equals("uçak modu") ? Settings.ACTION_AIRPLANE_MODE_SETTINGS
+                    : Settings.ACTION_LOCATION_SOURCE_SETTINGS;
+            ac(new Intent(ekran));
+            return "Ayar ekranını açtım, oradan değiştirebilirsiniz.";
+        }
+        return null;
+    }
+
+    private void kaydir(AudioManager am, int akis, int adim) {
+        int yeni = am.getStreamVolume(akis) + adim;
+        am.setStreamVolume(akis, Math.max(0, Math.min(am.getStreamMaxVolume(akis), yeni)), AudioManager.FLAG_SHOW_UI);
+    }
+
+    private String medya(AudioManager am, int tus) {
+        am.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, tus));
+        am.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, tus));
+        return "-";
     }
 
     private void ac(Intent i) {
