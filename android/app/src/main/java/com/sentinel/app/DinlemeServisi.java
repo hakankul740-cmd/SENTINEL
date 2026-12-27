@@ -244,6 +244,7 @@ public class DinlemeServisi extends Service implements RecognitionListener {
                     + "yalnızca tek satır 'KOMUT: ...' yaz. Kalıplar: 'youtube aç', 'feneri aç', 'feneri kapat', "
                     + "'7:30 alarm kur', '5 dakikalık zamanlayıcı kur', 'sesi aç', 'sesi yüzde 50 yap', "
                     + "'parlaklığı yüzde 30 yap', 'tarkan çal', 'müziği durdur', 'sonraki şarkı', 'pil kaç', "
+                    + "'geri', 'son uygulamalar', 'bildirimleri aç', 'hızlı ayarlar', 'ekranı kilitle', 'ekran görüntüsü al', 'aşağı kaydır', 'ekranı oku', 'gönder bas', 'yaz merhaba', "
                     + "'ahmet ara', 'ahmet mesaj yaz: geliyorum', 'ana ekrana dön'.";
             JSONObject govde = new JSONObject()
                     .put("systemInstruction", parca(talimat))

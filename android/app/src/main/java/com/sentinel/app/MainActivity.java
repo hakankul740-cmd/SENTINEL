@@ -2,6 +2,7 @@ package com.sentinel.app;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.Intent;
@@ -177,7 +178,23 @@ public class MainActivity extends Activity {
             Toast.makeText(this, "Arka plandan uygulama açabilmek için Sentinel'e izin verin.", Toast.LENGTH_LONG).show();
             startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
                     Uri.parse("package:" + getPackageName())));
+        } else {
+            erisimIste();
         }
+    }
+
+    /** Erişilebilirlik iznini bir kez, ne işe yaradığını anlatarak ister. */
+    private void erisimIste() {
+        SharedPreferences p = getSharedPreferences(DinlemeServisi.AYAR, MODE_PRIVATE);
+        if (ErisimServisi.ornek != null || p.getBoolean("erisim_soruldu", false)) return;
+        p.edit().putBoolean("erisim_soruldu", true).apply();
+        new AlertDialog.Builder(this)
+                .setTitle("Telefon kontrolü")
+                .setMessage(getString(R.string.erisim_aciklama))
+                .setPositiveButton("Ayarları aç",
+                        (d, w) -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)))
+                .setNegativeButton("Şimdi değil", null)
+                .show();
     }
 
     private void servise(String is) {

@@ -1,6 +1,7 @@
 package com.sentinel.app;
 
 import android.Manifest;
+import android.accessibilityservice.AccessibilityService;
 import android.app.Activity;
 import android.app.SearchManager;
 import android.content.Context;
@@ -13,6 +14,7 @@ import android.hardware.camera2.CameraManager;
 import android.media.AudioManager;
 import android.net.Uri;
 import android.os.BatteryManager;
+import android.os.Build;
 import android.provider.AlarmClock;
 import android.provider.ContactsContract;
 import android.provider.MediaStore;
@@ -50,6 +52,8 @@ final class Komutlar {
             if (s.matches("(tara|bunu tara|bu ne)") || s.matches(".*\\bkamera(yla|dan| ile)\\b.*(tara|bak|oku|ne).*")) {
                 return KAMERA;
             }
+            String ekrandaki = ekran(soz, s);
+            if (ekrandaki != null) return ekrandaki;
             String ek = telefon(s);
             if (ek != null) return ek;
             Matcher alarm = Pattern.compile("(\\d{1,2})(?:[: ](\\d{2}))?").matcher(s);
@@ -84,6 +88,46 @@ final class Komutlar {
             return "Bunu yapamadım.";
         }
         return null;
+    }
+
+    /** Erişilebilirlik izniyle yapılan işlemler. */
+    private String ekran(String soz, String s) {
+        int genel = 0;
+        if (s.matches("geri( dön| git)?")) genel = AccessibilityService.GLOBAL_ACTION_BACK;
+        else if (s.matches("son uygulamalar(ı (aç|göster))?")) genel = AccessibilityService.GLOBAL_ACTION_RECENTS;
+        else if (s.matches("bildirimleri (aç|göster)")) genel = AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS;
+        else if (s.matches("hızlı ayarlar(ı aç)?")) genel = AccessibilityService.GLOBAL_ACTION_QUICK_SETTINGS;
+        else if (Build.VERSION.SDK_INT >= 28 && s.matches("(ekranı|telefonu) kilitle"))
+            genel = AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN;
+        else if (Build.VERSION.SDK_INT >= 28 && s.matches("ekran görüntüsü (al|çek)"))
+            genel = AccessibilityService.GLOBAL_ACTION_TAKE_SCREENSHOT;
+
+        Matcher kaydir = Pattern.compile("(aşağı|yukarı|sağa|sola) (kaydır|in|çık|geç)").matcher(s);
+        Matcher bas = Pattern.compile("(.+?)( üzerine| butonuna| düğmesine| tuşuna)? (bas|tıkla|dokun)").matcher(s);
+        Matcher yaz = Pattern.compile("^\\s*yaz[:,]?\\s+(.+)",
+                Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE).matcher(soz);
+        boolean kay = kaydir.matches(), dokun = bas.matches(), yazi = yaz.find();
+        boolean oku = s.matches("ekranı oku|ekranda ne (var|yazıyor)");
+        boolean izin = s.matches("(izinleri|erişilebilirliği|erişilebilirlik ayarlarını) aç");
+        if (genel == 0 && !kay && !dokun && !yazi && !oku && !izin) return null;
+
+        ErisimServisi e = ErisimServisi.ornek;
+        if (e == null || izin) {
+            ac(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+            return "Açılan ekranda Sentinel için erişilebilirlik iznini açın.";
+        }
+        if (genel != 0) return e.performGlobalAction(genel) ? "-" : "Bunu yapamadım.";
+        if (kay) {
+            String yon = kaydir.group(1);
+            if (yon.equals("aşağı")) e.kaydir(.5f, .75f, .5f, .25f);
+            else if (yon.equals("yukarı")) e.kaydir(.5f, .25f, .5f, .75f);
+            else if (yon.equals("sağa")) e.kaydir(.85f, .5f, .15f, .5f);
+            else e.kaydir(.15f, .5f, .85f, .5f);
+            return "-";
+        }
+        if (oku) return e.oku();
+        if (yazi) return e.yaz(yaz.group(1)) ? "-" : "Önce bir yazı kutusuna dokunun.";
+        return e.bas(bas.group(1)) ? "-" : "Ekranda bu düğmeyi bulamadım.";
     }
 
     /** Ses, parlaklık, zamanlayıcı, müzik, pil ve ayar ekranları. */
