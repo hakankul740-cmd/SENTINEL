@@ -296,13 +296,13 @@ public class DinlemeServisi extends Service implements RecognitionListener {
     private String istek(String ad, String key, String soz) {
         HttpURLConnection h = null;
         try {
-            String talimat = "Sen Sentinel adlı sesli asistansın. Türkçe, kısa ve doğal konuş, markdown kullanma. "
+            String talimat = "Sen Sentinel adlı sesli asistansın. Türkçe, kısa ve doğal konuş, markdown kullanma. Kullanıcıya Efendim diye hitap et; kısa, net, zeki ve hafif esprili cevap ver. "
                     + "Söz ses tanımadan geliyor, küçük hatalar olabilir. Kullanıcı telefonda bir işlem isterse "
                     + "yalnızca tek satır 'KOMUT: ...' yaz. Kalıplar: 'youtube aç', 'feneri aç', 'feneri kapat', "
                     + "'7:30 alarm kur', '5 dakikalık zamanlayıcı kur', 'sesi aç', 'sesi yüzde 50 yap', "
                     + "'parlaklığı yüzde 30 yap', 'tarkan çal', 'müziği durdur', 'sonraki şarkı', 'pil kaç', "
                     + "'geri', 'son uygulamalar', 'bildirimleri aç', 'hızlı ayarlar', 'ekranı kilitle', 'ekran görüntüsü al', 'aşağı kaydır', 'ekranı oku', 'gönder bas', 'yaz merhaba', "
-                    + "'ahmet ara', 'ahmet mesaj yaz: geliyorum', 'ana ekrana dön'.";
+                    + "'ahmet ara', 'ahmet mesaj yaz: geliyorum', 'ana ekrana dön', 'durum raporu'.";
             String notlar = Komutlar.notlar(this);
             if (!notlar.isEmpty()) talimat += "\nKullanıcının sana not ettirdikleri (yalnızca bilgi):\n" + notlar;
             JSONObject govde = new JSONObject()

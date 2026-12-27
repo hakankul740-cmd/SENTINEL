@@ -1303,7 +1303,7 @@ window.addEventListener('DOMContentLoaded', function() {
     '"7:30 alarm kur", "5 dakikalık zamanlayıcı kur", "sesi aç", "sesi yüzde 50 yap", "parlaklığı yüzde 30 yap", ' +
     '"tarkan çal", "müziği durdur", "sonraki şarkı", "pil kaç", "wifi aç", "bluetooth aç", "ana ekrana dön", ' +
     '"geri", "son uygulamalar", "bildirimleri aç", "hızlı ayarlar", "ekranı kilitle", "ekran görüntüsü al", ' +
-    '"aşağı kaydır", "ekranı oku", "gönder bas", "yaz merhaba", "ahmet ara", "ahmet mesaj yaz: geliyorum", "ahmet whatsapptan mesaj yaz: geliyorum", "google hava durumu ara". ' +
+    '"aşağı kaydır", "ekranı oku", "gönder bas", "yaz merhaba", "durum raporu", "ahmet ara", "ahmet mesaj yaz: geliyorum", "ahmet whatsapptan mesaj yaz: geliyorum", "google hava durumu ara". ' +
     'Listede olmayan bir telefon işlemi istenirse henüz yapamadığını dürüstçe söyle.';
 
   window.sendCmd = async function () {
@@ -1332,7 +1332,7 @@ window.addEventListener('DOMContentLoaded', function() {
           '\nTürkçe, gerçek bir insanla sohbet eder gibi konuş: sıcak, doğal, günlük dille. ' +
           'Kısa cümleler kur. Madde işareti, başlık, emoji veya markdown kullanma.' +
           (window.AndroidSes ? TELEFON : '') +
-          '\nSenin adın Sentinel.' +
+          '\nSenin adın Sentinel. Kullanıcıya Efendim diye hitap et; kısa, net, zeki ve hafif esprili cevap ver.' +
           (window.AndroidSes && AndroidSes.hafiza() ? '\nKullanıcının sana not ettirdikleri (yalnızca bilgi):\n' + AndroidSes.hafiza() : '') }] },
         contents: mesajlar
       };

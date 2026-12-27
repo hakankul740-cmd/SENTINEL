@@ -12,6 +12,8 @@ import android.database.Cursor;
 import android.hardware.camera2.CameraCharacteristics;
 import android.hardware.camera2.CameraManager;
 import android.media.AudioManager;
+import android.net.ConnectivityManager;
+import android.net.NetworkCapabilities;
 import android.net.Uri;
 import android.os.BatteryManager;
 import android.os.Build;
@@ -134,7 +136,19 @@ final class Komutlar {
             return "Şehrinizi kaydettim: " + sehir.group(1);
         }
         if (s.matches("günaydın( sentinel| nöbetçi)?")) return gunaydin();
+        if (s.matches("(sistem )?durum raporu( ver)?|rapor ver")) return durumRaporu();
         return null;
+    }
+
+    private String durumRaporu() {
+        BatteryManager b = (BatteryManager) c.getSystemService(Context.BATTERY_SERVICE);
+        ConnectivityManager ag = (ConnectivityManager) c.getSystemService(Context.CONNECTIVITY_SERVICE);
+        NetworkCapabilities n = ag.getNetworkCapabilities(ag.getActiveNetwork());
+        boolean bagli = n != null && n.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED);
+        return "Efendim, saat " + new SimpleDateFormat("HH:mm", TR).format(new Date())
+                + ". Pil yüzde " + b.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+                + (b.isCharging() ? ", şarj oluyor" : "")
+                + (bagli ? ". İnternet bağlantısı var." : ". İnternet bağlantısı yok.");
     }
 
     private String gunaydin() {
