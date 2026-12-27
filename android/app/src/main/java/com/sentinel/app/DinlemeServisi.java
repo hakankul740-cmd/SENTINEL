@@ -296,7 +296,8 @@ public class DinlemeServisi extends Service implements RecognitionListener {
                     soyle("Gemini'ye bağlanamadım.");
                 } else if (!web && c.regionMatches(true, 0, "KOMUT:", 0, 6)) {
                     String komut = c.substring(6).split("\n")[0].trim();
-                    String sonuc = Komutlar.onaySozu(komut) ? null : komutlar.calistir(komut);
+                    String sonuc = Komutlar.onaySozu(komut) || !Komutlar.kameraIzni(komut, soz) ? null
+                            : komutlar.calistir(komut);
                     if (sonuc == null) soyle("Bunu henüz yapamıyorum.");
                     else sonucuUygula(sonuc, komut);
                 } else {
@@ -315,6 +316,7 @@ public class DinlemeServisi extends Service implements RecognitionListener {
                     + "'7:30 alarm kur', '5 dakikalık zamanlayıcı kur', 'sesi aç', 'sesi yüzde 50 yap', "
                     + "'parlaklığı yüzde 30 yap', 'tarkan çal', 'müziği durdur', 'sonraki şarkı', 'pil kaç', "
                     + "'geri', 'son uygulamalar', 'bildirimleri aç', 'hızlı ayarlar', 'ekranı kilitle', 'ekran görüntüsü al', 'aşağı kaydır', 'ekranı oku', 'gönder bas', 'yaz merhaba', "
+                    + "'haberler', 'spor haberleri', 'dolar kaç', 'borsa', 'rehberi aç', 'hava durumu', 'saat kaç', "
                     + "'ahmet ara', 'ahmet mesaj yaz: geliyorum', 'ana ekrana dön', 'durum raporu'.";
             String notlar = Komutlar.notlar(this);
             if (!notlar.isEmpty()) talimat += "\nKullanıcının sana not ettirdikleri (yalnızca bilgi):\n" + notlar;

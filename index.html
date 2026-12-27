@@ -1306,7 +1306,7 @@ window.addEventListener('DOMContentLoaded', function() {
     '"7:30 alarm kur", "5 dakikalık zamanlayıcı kur", "sesi aç", "sesi yüzde 50 yap", "parlaklığı yüzde 30 yap", ' +
     '"tarkan çal", "müziği durdur", "sonraki şarkı", "pil kaç", "wifi aç", "bluetooth aç", "ana ekrana dön", ' +
     '"geri", "son uygulamalar", "bildirimleri aç", "hızlı ayarlar", "ekranı kilitle", "ekran görüntüsü al", ' +
-    '"aşağı kaydır", "ekranı oku", "gönder bas", "yaz merhaba", "durum raporu", "ahmet ara", "ahmet mesaj yaz: geliyorum", "ahmet whatsapptan mesaj yaz: geliyorum", "hava durumu", "ankara hava durumu", "saat kaç", "telefon bilgisi", "erkek sesi", "kadın sesi", "ahmet numarası". ' +
+    '"aşağı kaydır", "ekranı oku", "gönder bas", "yaz merhaba", "durum raporu", "ahmet ara", "ahmet mesaj yaz: geliyorum", "ahmet whatsapptan mesaj yaz: geliyorum", "hava durumu", "ankara hava durumu", "saat kaç", "telefon bilgisi", "erkek sesi", "kadın sesi", "ahmet numarası", "haberler", "spor haberleri", "dolar kaç", "borsa", "rehberi aç". ' +
     'Listede olmayan bir telefon işlemi istenirse henüz yapamadığını dürüstçe söyle.';
 
   window.sendCmd = async function () {
@@ -1366,7 +1366,7 @@ window.addEventListener('DOMContentLoaded', function() {
       if (!p.web && /^KOMUT:/i.test(cevap) && window.AndroidSes) {
         var komut = cevap.split('\n')[0].replace(/^KOMUT:\s*/i, '');
         // Yapay zekanın yazdığı "evet" onay sayılmaz
-        var sonuc = /^\s*(evet|onayla|tamam)/i.test(komut) ? '' : AndroidSes.komut(komut);
+        var sonuc = /^\s*(evet|onayla|tamam)/i.test(komut) || !AndroidSes.kameraIzni(komut, soru) ? '' : AndroidSes.komut(komut);
         cevap = !sonuc ? 'Bunu henüz yapamıyorum.' : sonuc === '-' ? 'Tamam.' : sonuc;
       }
       gecmis = mesajlar.concat({ role: 'model', parts: [{ text: cevap }] }).slice(-12);

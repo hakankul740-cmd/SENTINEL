@@ -112,6 +112,11 @@ public class MainActivity extends Activity {
             }
 
             @JavascriptInterface
+            public boolean kameraIzni(String komut, String soz) {
+                return Komutlar.kameraIzni(komut, soz);
+            }
+
+            @JavascriptInterface
             public String ses() {
                 return getSharedPreferences(DinlemeServisi.AYAR, MODE_PRIVATE).getString("ses", "Kore");
             }

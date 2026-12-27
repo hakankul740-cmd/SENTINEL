@@ -25,6 +25,7 @@ import android.provider.AlarmClock;
 import android.provider.ContactsContract;
 import android.provider.MediaStore;
 import android.provider.Settings;
+import android.text.Html;
 import android.view.KeyEvent;
 
 import org.json.JSONObject;
@@ -68,6 +69,12 @@ final class Komutlar {
     /** Yapay zekadan gelen komut onay yerine geçemez. */
     static boolean onaySozu(String soz) {
         return sade(soz).matches("(evet|onayla|onaylıyorum|tamam)( .*)?");
+    }
+
+    /** Yapay zeka kamerayı yalnızca kullanıcı bunu istediyse açabilir. */
+    static boolean kameraIzni(String komut, String soz) {
+        return !sade(komut).matches(".*(tara|kamera).*")
+                || sade(soz).matches(".*(kamera|tara|foto|resim|bak|gör).*");
     }
 
     static String notlar(Context c) {
@@ -154,6 +161,12 @@ final class Komutlar {
                 + "|(pil|şarj) (süresi|bilgisi|sıcaklığı).*|.*(depolama|ram|boş alan|ne kadar yer).*(durumu|kaldı|var|ne kadar|bilgisi)")) {
             return telefonBilgisi();
         }
+        if (s.matches("(rehber|rehberi|kişiler|kişileri)( aç| göster)?")) {
+            ac(new Intent(Intent.ACTION_VIEW, ContactsContract.Contacts.CONTENT_URI));
+            return "-";
+        }
+        String bilgi = internet(s);
+        if (bilgi != null) return bilgi;
         String ton = sesTonu(s);
         if (ton != null) return ton;
         if (s.matches("(sistem )?durum raporu( ver)?|rapor ver")) return durumRaporu();
@@ -277,10 +290,89 @@ final class Komutlar {
         return null;
     }
 
+    /** Haber, döviz ve borsa: Gemini anahtarından bağımsız, doğrudan internetten. */
+    private String internet(String s) {
+        if (s.matches(".*(google|internette|mesaj|sms).*") || s.matches(".+ (ara|telefon et)")) return null;
+        if (s.matches(".*\\b(dolar|euro|avro|sterlin|döviz)\\b.*") && s.matches(".*\\b(kaç|ne kadar|kur|kuru|kurları)\\b.*")) {
+            return arkadaGetir(this::doviz, "Döviz kurunu alamadım. İnternet bağlantısını kontrol edin.");
+        }
+        if (s.matches("(borsa|bist)\\b.*")) {
+            return arkadaGetir(() -> {
+                try {
+                    return borsa();
+                } catch (Exception e) {
+                    return haberler("borsa");
+                }
+            }, "Borsa bilgisini alamadım.");
+        }
+        if (!s.matches(".*\\b(haber|haberi|haberler|haberleri|haberlerini|haberlerde|son dakika|maç sonuçları|puan durumu|altın fiyat\\p{L}*)\\b.*")) {
+            return null;
+        }
+        StringBuilder konu = new StringBuilder();
+        for (String k : s.split(" ")) {
+            if (!k.matches("haber.*|son|dakika|bana|bugün.*|günün|güncel|neler|ne|oku|aç|ver|söyle|getir|anlat|var|mı|ile|ilgili|hakkında|en|uygulamasını")) {
+                konu.append(k).append(' ');
+            }
+        }
+        if (s.contains("uygulama")) return null;
+        String aranan = konu.toString().trim();
+        return arkadaGetir(() -> haberler(aranan), "Haberleri alamadım. İnternet bağlantısını kontrol edin.");
+    }
+
+    private interface Is {
+        String yap() throws Exception;
+    }
+
+    private String arkadaGetir(Is is, String hata) {
+        final String[] sonuc = {hata};
+        Thread t = new Thread(() -> {
+            try {
+                sonuc[0] = is.yap();
+            } catch (Exception ignored) {
+            }
+        });
+        t.start();
+        try {
+            t.join(4500);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        return sonuc[0];
+    }
+
+    private String haberler(String konu) throws Exception {
+        String dil = "hl=tr&gl=TR&ceid=TR:tr";
+        String rss = indir(konu.isEmpty() ? "https://news.google.com/rss?" + dil
+                : "https://news.google.com/rss/search?q=" + Uri.encode(konu) + "&" + dil);
+        Matcher m = Pattern.compile("<item>.*?<title>(.*?)</title>", Pattern.DOTALL).matcher(rss);
+        StringBuilder b = new StringBuilder();
+        for (int i = 1; i <= 5 && m.find(); i++) {
+            b.append(i).append(": ")
+                    .append(Html.fromHtml(m.group(1), Html.FROM_HTML_MODE_LEGACY).toString().trim()).append(". ");
+        }
+        return b.length() == 0 ? "Bu konuda haber bulamadım." : "Öne çıkan başlıklar. " + b;
+    }
+
+    private String doviz() throws Exception {
+        JSONObject r = new JSONObject(indir("https://open.er-api.com/v6/latest/USD")).getJSONObject("rates");
+        double tl = r.getDouble("TRY");
+        return String.format(TR, "Günlük kurlar: dolar %.2f lira, euro %.2f lira, sterlin %.2f lira.",
+                tl, tl / r.getDouble("EUR"), tl / r.getDouble("GBP"));
+    }
+
+    private String borsa() throws Exception {
+        JSONObject m = new JSONObject(indir("https://query1.finance.yahoo.com/v8/finance/chart/XU100.IS"))
+                .getJSONObject("chart").getJSONArray("result").getJSONObject(0).getJSONObject("meta");
+        double son = m.getDouble("regularMarketPrice"), onceki = m.getDouble("chartPreviousClose");
+        return String.format(TR, "BIST 100 %.0f puan, önceki kapanışa göre yüzde %.2f.",
+                son, (son - onceki) * 100 / onceki);
+    }
+
     private static String indir(String adres) throws Exception {
         HttpURLConnection h = (HttpURLConnection) new URL(adres).openConnection();
         h.setConnectTimeout(2000);
         h.setReadTimeout(2000);
+        h.setRequestProperty("User-Agent", "Mozilla/5.0 (Android) Sentinel");
         try (InputStream in = h.getInputStream()) {
             return new Scanner(in, "UTF-8").useDelimiter("\\A").next();
         } finally {
@@ -295,7 +387,7 @@ final class Komutlar {
             if (s.matches(".*\\bfener(i|ini)?\\b.*\\b(aç|yak|kapat|söndür)")) {
                 return fener(!s.matches(".*(kapat|söndür)"));
             }
-            if (s.matches("(tara|bunu tara|bu ne)") || s.matches(".*\\bkamera(yla|dan| ile)\\b.*(tara|bak|oku|ne).*")) {
+            if (s.matches("(tara|bunu tara)") || s.matches(".*\\bkamera(yla|dan| ile)\\b.*(tara|bak|oku|ne).*")) {
                 return KAMERA;
             }
             String ekrandaki = ekran(soz, s);
@@ -563,6 +655,13 @@ final class Komutlar {
         return x.toLowerCase(TR).replace('ı', 'i').replaceAll("[\\s.'’-]", "");
     }
 
+    private static boolean kelimeBasi(String etiket, String hedef) {
+        for (String k : etiket.split("\\s+")) {
+            if (duz(k).startsWith(hedef)) return true;
+        }
+        return false;
+    }
+
     private String uygulama(String istenen, boolean acilsin) {
         String hedef = duz(istenen)
                 .replaceFirst("^(vatsap|watsap|votsap|vatsapp)", "whatsapp")
@@ -578,9 +677,10 @@ final class Komutlar {
             String e = duz(etiket);
             int p = 0;
             if (e.equals(hedef)) p = 1000;
-            else if (e.length() >= 2 && hedef.startsWith(e) && hedef.length() - e.length() <= 3) p = 500 + e.length();
+            else if (e.length() >= 3 && hedef.startsWith(e)
+                    && hedef.substring(e.length()).matches("([yns]?[iuü]n?[iuü]?)")) p = 500 + e.length();
             else if (hedef.length() >= 4 && e.startsWith(hedef)) p = 100 + hedef.length();
-            else if (hedef.length() >= 4 && e.contains(hedef)) p = hedef.length();
+            else if (hedef.length() >= 4 && kelimeBasi(etiket, hedef)) p = hedef.length();
             if (p > puan) {
                 puan = p;
                 ad = etiket;
