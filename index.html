@@ -651,6 +651,7 @@
       <div class="chat-bar">
         <button class="mic-circle" onclick="startVoice('cmdInput')">🎤</button>
         <input type="text" id="cmdInput" placeholder="Sana nasıl yardımcı olabilirim?" />
+        <button class="send-circle" title="Kamera" onclick="window.AndroidSes ? AndroidSes.komut('tara') : alert('Kamera yalnızca uygulamada çalışır.')">📷</button>
         <button class="send-circle" onclick="sendCmd()">↑</button>
       </div>
       <div class="quick-pills">
@@ -1296,6 +1297,14 @@ window.addEventListener('DOMContentLoaded', function() {
     }
   }
 
+  // Serbest söylenen istekleri uygulamanın tanıdığı komuta çevirtir
+  var TELEFON = '\nBu uygulama telefonda bazı işlemleri yapabilir. Kullanıcı açıkça bunlardan birini isterse ' +
+    'yalnızca tek satır "KOMUT: ..." yaz. Kalıplar: "youtube aç", "feneri aç", "feneri kapat", "tara", ' +
+    '"7:30 alarm kur", "5 dakikalık zamanlayıcı kur", "sesi aç", "sesi yüzde 50 yap", "parlaklığı yüzde 30 yap", ' +
+    '"tarkan çal", "müziği durdur", "sonraki şarkı", "pil kaç", "wifi aç", "bluetooth aç", "ana ekrana dön", ' +
+    '"ahmet ara", "ahmet mesaj yaz: geliyorum", "ahmet whatsapptan mesaj yaz: geliyorum", "google hava durumu ara". ' +
+    'Listede olmayan bir telefon işlemi istenirse henüz yapamadığını dürüstçe söyle.';
+
   window.sendCmd = async function () {
     var giris = document.getElementById('cmdInput');
     var soru = giris.value.trim();
@@ -1320,7 +1329,8 @@ window.addEventListener('DOMContentLoaded', function() {
       var govde = {
         systemInstruction: { parts: [{ text: (a.systemPrompt || '') +
           '\nTürkçe, gerçek bir insanla sohbet eder gibi konuş: sıcak, doğal, günlük dille. ' +
-          'Kısa cümleler kur. Madde işareti, başlık, emoji veya markdown kullanma.' }] },
+          'Kısa cümleler kur. Madde işareti, başlık, emoji veya markdown kullanma.' +
+          (window.AndroidSes ? TELEFON : '') }] },
         contents: mesajlar
       };
       // Seçili model çalışmazsa yedek modelleri dene
@@ -1334,6 +1344,10 @@ window.addEventListener('DOMContentLoaded', function() {
       var cevap = p.filter(function (x) { return x.text && !x.thought; })
         .map(function (x) { return x.text; }).join('').trim();
       if (!cevap) throw new Error('Gemini boş yanıt verdi.');
+      if (/^KOMUT:/i.test(cevap) && window.AndroidSes) {
+        var sonuc = AndroidSes.komut(cevap.split('\n')[0].replace(/^KOMUT:\s*/i, ''));
+        cevap = !sonuc ? 'Bunu henüz yapamıyorum.' : sonuc === '-' ? 'Tamam.' : sonuc;
+      }
       gecmis = mesajlar.concat({ role: 'model', parts: [{ text: cevap }] }).slice(-12);
       if (a.autoSpeak === false) alert(cevap);
       else await seslendir(cevap, a.geminiKey, a);

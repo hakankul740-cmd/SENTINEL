@@ -1,21 +1,27 @@
 package com.sentinel.app;
 
+import android.Manifest;
+import android.app.Activity;
 import android.app.SearchManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
+import android.database.Cursor;
 import android.hardware.camera2.CameraCharacteristics;
 import android.hardware.camera2.CameraManager;
 import android.media.AudioManager;
 import android.net.Uri;
 import android.os.BatteryManager;
 import android.provider.AlarmClock;
+import android.provider.ContactsContract;
 import android.provider.MediaStore;
 import android.provider.Settings;
 import android.view.KeyEvent;
 
+import java.util.LinkedHashMap;
 import java.util.Locale;
+import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -55,6 +61,14 @@ final class Komutlar {
                         .putExtra(AlarmClock.EXTRA_MINUTES, dakika));
                 return "-";
             }
+            Matcher web = Pattern.compile("(googleda|google|internette) (.+?) ara").matcher(s);
+            if (web.matches()) {
+                ac(new Intent(Intent.ACTION_VIEW,
+                        Uri.parse("https://www.google.com/search?q=" + Uri.encode(web.group(2)))));
+                return "-";
+            }
+            String iletisim = kisiler(soz, s);
+            if (iletisim != null) return iletisim;
             if (s.matches("[+0-9 ]{7,} (numarasını )?ara")) {
                 ac(new Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + s.replaceAll("[^+0-9]", ""))));
                 return "-";
@@ -168,6 +182,63 @@ final class Komutlar {
         am.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, tus));
         am.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, tus));
         return "-";
+    }
+
+    /** Rehberden arama ve mesaj. Gönderme ve arama tuşuna kullanıcı kendisi basar. */
+    private String kisiler(String soz, String s) throws Exception {
+        Matcher ara = Pattern.compile("(.+?) (ara|telefon et)").matcher(s);
+        Matcher mesaj = Pattern.compile("(.+?) (whatsapp(tan|dan)? )?(mesaj|sms) (yaz|gönder|at)\\b.*").matcher(s);
+        boolean yaz = mesaj.matches();
+        if (!yaz && !ara.matches()) return null;
+        if (c.checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+            ((Activity) c).runOnUiThread(() -> ((Activity) c)
+                    .requestPermissions(new String[]{Manifest.permission.READ_CONTACTS}, 3));
+            return "Rehber izni verin, sonra tekrar söyleyin.";
+        }
+        String hedef = (yaz ? mesaj.group(1) : ara.group(1)).replace(" ", "");
+        Map<String, String> bulunan = new LinkedHashMap<>(); // numara -> ad
+        int puan = 1;
+        try (Cursor k = c.getContentResolver().query(ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                new String[]{ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+                        ContactsContract.CommonDataKinds.Phone.NUMBER}, null, null, null)) {
+            while (k != null && k.moveToNext()) {
+                String ad = k.getString(0), no = k.getString(1);
+                if (ad == null || no == null) continue;
+                String tam = ad.toLowerCase(TR).replace(" ", "");
+                int p = uyar(hedef, tam) ? 3 : uyar(hedef, ad.toLowerCase(TR).split(" ")[0]) ? 2 : 0;
+                if (p == 0 || p < puan) continue;
+                if (p > puan) bulunan.clear();
+                puan = p;
+                bulunan.put(no.replaceAll("[^+0-9]", ""), ad);
+            }
+        }
+        if (bulunan.isEmpty()) return "Rehberde bu adı bulamadım.";
+        if (bulunan.size() > 1) {
+            return "Birden fazla kayıt var: " + String.join(", ", bulunan.values()) + ". Tam adını söyleyin.";
+        }
+        String no = bulunan.keySet().iterator().next();
+        String ad = bulunan.get(no);
+        if (!yaz) {
+            ac(new Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + Uri.encode(no))));
+            return ad + " numarasını açtım, arama tuşuna basın.";
+        }
+        Matcher m = Pattern.compile("(mesaj|sms)\\s+(yaz|gönder|at)[:,]?\\s*(.*)",
+                Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE).matcher(soz);
+        String metin = m.find() ? m.group(3) : "";
+        if (mesaj.group(2) != null) {
+            String uluslararasi = no.startsWith("+") ? no.substring(1) : no.startsWith("0") ? "9" + no : no;
+            ac(new Intent(Intent.ACTION_VIEW,
+                    Uri.parse("https://wa.me/" + uluslararasi + "?text=" + Uri.encode(metin))));
+        } else {
+            ac(new Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:" + Uri.encode(no))).putExtra("sms_body", metin));
+        }
+        return ad + " için mesajı hazırladım, gönder tuşuna basın.";
+    }
+
+    // "ahmeti", "anneme" gibi ekli söylenişleri de kabul eder
+    private static boolean uyar(String soylenen, String kayit) {
+        kayit = kayit.replace(" ", "");
+        return kayit.length() >= 2 && soylenen.startsWith(kayit) && soylenen.length() - kayit.length() <= 3;
     }
 
     private void ac(Intent i) {
