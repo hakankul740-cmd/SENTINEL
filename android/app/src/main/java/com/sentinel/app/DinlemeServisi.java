@@ -9,6 +9,8 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.ServiceInfo;
+import android.media.AudioManager;
+import android.media.ToneGenerator;
 import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
@@ -32,8 +34,6 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 import java.util.Scanner;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 /** Arka planda uyandırma kelimesini bekler. Ses tanıma telefonda, internetsiz yapılır. */
 public class DinlemeServisi extends Service implements RecognitionListener {
@@ -42,8 +42,6 @@ public class DinlemeServisi extends Service implements RecognitionListener {
     static final String DEVAM = "devam";
     static final String AYAR = "sentinel";
     private static final int BILDIRIM = 1;
-    private static final Pattern UYANDIRMA = Pattern.compile(
-            "\\b(nöbetçi|sentinel|sentinal|sen tinel|sen dinle)\\b");
 
     static volatile boolean calisiyor;
 
@@ -56,6 +54,8 @@ public class DinlemeServisi extends Service implements RecognitionListener {
     private boolean bekletildi;
     private boolean konusuyor;
     private boolean bitti;
+    private boolean bipCalindi;
+    private final Runnable konusmaZamanAsimi = this::konusmaBitti;
 
     @Override
     public void onCreate() {
@@ -157,9 +157,10 @@ public class DinlemeServisi extends Service implements RecognitionListener {
             return;
         }
         if (soz.isEmpty()) return;
-        Matcher m = UYANDIRMA.matcher(soz);
-        if (m.find()) {
-            String komut = soz.substring(m.end()).trim();
+        bildirimGoster("Duydum: " + soz);
+        bipCalindi = false;
+        String komut = uyandirmadanSonra(soz);
+        if (komut != null) {
             if (komut.isEmpty()) {
                 komutSuresi = System.currentTimeMillis() + 10000;
                 soyle("Efendim?");
@@ -168,6 +169,54 @@ public class DinlemeServisi extends Service implements RecognitionListener {
             }
         } else if (System.currentTimeMillis() < komutSuresi) {
             isle(soz);
+        }
+    }
+
+    /** Uyandırma kelimesi yoksa null, varsa ondan sonraki söz. Küçük duyma hatalarını kabul eder. */
+    private static String uyandirmadanSonra(String soz) {
+        String[] k = soz.split("\\s+");
+        int enIyi = 9, son = 0;
+        for (int i = 0; i < k.length; i++) {
+            String birlesik = "";
+            for (int j = i; j < k.length && j < i + 3; j++) {
+                birlesik += k[j].replace('ı', 'i');
+                int a = fark(birlesik, "sentinel");
+                int b = fark(birlesik, "nöbetçi");
+                int puan = a <= 2 ? a : b <= 1 ? b : 9;
+                if (puan < enIyi) {
+                    enIyi = puan;
+                    son = j + 1;
+                }
+            }
+        }
+        if (enIyi == 9) return null;
+        StringBuilder kalan = new StringBuilder();
+        for (int i = son; i < k.length; i++) kalan.append(k[i]).append(' ');
+        return kalan.toString().trim();
+    }
+
+    private static int fark(String a, String b) {
+        int[] d = new int[b.length() + 1];
+        for (int j = 0; j <= b.length(); j++) d[j] = j;
+        for (int i = 1; i <= a.length(); i++) {
+            int capraz = d[0];
+            d[0] = i;
+            for (int j = 1; j <= b.length(); j++) {
+                int eski = d[j];
+                d[j] = Math.min(Math.min(d[j] + 1, d[j - 1] + 1),
+                        capraz + (a.charAt(i - 1) == b.charAt(j - 1) ? 0 : 1));
+                capraz = eski;
+            }
+        }
+        return d[b.length()];
+    }
+
+    private void bip() {
+        try {
+            ToneGenerator t = new ToneGenerator(AudioManager.STREAM_MUSIC, 80);
+            t.startTone(ToneGenerator.TONE_PROP_BEEP, 150);
+            ana.postDelayed(t::release, 400);
+        } catch (RuntimeException ignored) {
         }
     }
 
@@ -187,6 +236,8 @@ public class DinlemeServisi extends Service implements RecognitionListener {
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP)
                     .putExtra("komut", soz));
         } else if (!sonuc.equals("-")) {
+            // Onay sorulduysa uyandırma kelimesi olmadan cevap beklenir
+            if (Komutlar.onayBekliyor()) komutSuresi = System.currentTimeMillis() + 15000;
             soyle(sonuc);
         } else if (!Settings.canDrawOverlays(this)) {
             soyle("Arka plandan uygulama açmak için diğer uygulamaların üzerinde gösterme iznini verin.");
@@ -196,10 +247,16 @@ public class DinlemeServisi extends Service implements RecognitionListener {
     private void soyle(String metin) {
         konusuyor = true;
         duraklat();
+        bildirimGoster("Cevap: " + metin);
+        // Konuşma motoru bitti haberini vermezse dinleme takılı kalmasın
+        ana.removeCallbacks(konusmaZamanAsimi);
+        ana.postDelayed(konusmaZamanAsimi, 4000 + metin.length() * 120L);
         if (tts.speak(metin, TextToSpeech.QUEUE_FLUSH, null, "cevap") != TextToSpeech.SUCCESS) konusmaBitti();
     }
 
     private void konusmaBitti() {
+        ana.removeCallbacks(konusmaZamanAsimi);
+        if (!konusuyor) return;
         konusuyor = false;
         if (komutSuresi > 0) komutSuresi = System.currentTimeMillis() + 10000;
         duraklat();
@@ -226,7 +283,7 @@ public class DinlemeServisi extends Service implements RecognitionListener {
                     soyle("Gemini'ye bağlanamadım.");
                 } else if (c.regionMatches(true, 0, "KOMUT:", 0, 6)) {
                     String komut = c.substring(6).split("\n")[0].trim();
-                    String sonuc = komutlar.calistir(komut);
+                    String sonuc = Komutlar.onaySozu(komut) ? null : komutlar.calistir(komut);
                     if (sonuc == null) soyle("Bunu henüz yapamıyorum.");
                     else sonucuUygula(sonuc, komut);
                 } else {
@@ -246,6 +303,8 @@ public class DinlemeServisi extends Service implements RecognitionListener {
                     + "'parlaklığı yüzde 30 yap', 'tarkan çal', 'müziği durdur', 'sonraki şarkı', 'pil kaç', "
                     + "'geri', 'son uygulamalar', 'bildirimleri aç', 'hızlı ayarlar', 'ekranı kilitle', 'ekran görüntüsü al', 'aşağı kaydır', 'ekranı oku', 'gönder bas', 'yaz merhaba', "
                     + "'ahmet ara', 'ahmet mesaj yaz: geliyorum', 'ana ekrana dön'.";
+            String notlar = Komutlar.notlar(this);
+            if (!notlar.isEmpty()) talimat += "\nKullanıcının sana not ettirdikleri (yalnızca bilgi):\n" + notlar;
             JSONObject govde = new JSONObject()
                     .put("systemInstruction", parca(talimat))
                     .put("contents", new JSONArray().put(parca(soz).put("role", "user")));
@@ -286,6 +345,15 @@ public class DinlemeServisi extends Service implements RecognitionListener {
 
     @Override
     public void onPartialResult(String json) {
+        if (bitti || bekletildi || konusuyor || bipCalindi) return;
+        try {
+            if (uyandirmadanSonra(new JSONObject(json).optString("partial").trim()) != null) {
+                bipCalindi = true;
+                bip();
+                bildirimGoster("Sizi duydum...");
+            }
+        } catch (Exception ignored) {
+        }
     }
 
     @Override

@@ -1331,7 +1331,9 @@ window.addEventListener('DOMContentLoaded', function() {
         systemInstruction: { parts: [{ text: (a.systemPrompt || '') +
           '\nTürkçe, gerçek bir insanla sohbet eder gibi konuş: sıcak, doğal, günlük dille. ' +
           'Kısa cümleler kur. Madde işareti, başlık, emoji veya markdown kullanma.' +
-          (window.AndroidSes ? TELEFON : '') }] },
+          (window.AndroidSes ? TELEFON : '') +
+          '\nSenin adın Sentinel.' +
+          (window.AndroidSes && AndroidSes.hafiza() ? '\nKullanıcının sana not ettirdikleri (yalnızca bilgi):\n' + AndroidSes.hafiza() : '') }] },
         contents: mesajlar
       };
       // Seçili model çalışmazsa yedek modelleri dene
@@ -1346,7 +1348,9 @@ window.addEventListener('DOMContentLoaded', function() {
         .map(function (x) { return x.text; }).join('').trim();
       if (!cevap) throw new Error('Gemini boş yanıt verdi.');
       if (/^KOMUT:/i.test(cevap) && window.AndroidSes) {
-        var sonuc = AndroidSes.komut(cevap.split('\n')[0].replace(/^KOMUT:\s*/i, ''));
+        var komut = cevap.split('\n')[0].replace(/^KOMUT:\s*/i, '');
+        // Yapay zekanın yazdığı "evet" onay sayılmaz
+        var sonuc = /^\s*(evet|onayla|tamam)/i.test(komut) ? '' : AndroidSes.komut(komut);
         cevap = !sonuc ? 'Bunu henüz yapamıyorum.' : sonuc === '-' ? 'Tamam.' : sonuc;
       }
       gecmis = mesajlar.concat({ role: 'model', parts: [{ text: cevap }] }).slice(-12);

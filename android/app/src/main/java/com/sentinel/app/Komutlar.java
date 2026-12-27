@@ -21,9 +21,17 @@ import android.provider.MediaStore;
 import android.provider.Settings;
 import android.view.KeyEvent;
 
+import org.json.JSONObject;
+
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.text.SimpleDateFormat;
+import java.util.Date;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Scanner;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -42,7 +50,137 @@ final class Komutlar {
                 .replaceFirst("^(hey )?sentinel\\s*", "");
     }
 
+    // Onay bekleyen işlem (arama, mesaj, gönder, silme)
+    private static String bekleyen;
+    private static long bekleyenSuresi;
+
+    static synchronized boolean onayBekliyor() {
+        return bekleyen != null && System.currentTimeMillis() < bekleyenSuresi;
+    }
+
+    /** Yapay zekadan gelen komut onay yerine geçemez. */
+    static boolean onaySozu(String soz) {
+        return sade(soz).matches("(evet|onayla|onaylıyorum|tamam)( .*)?");
+    }
+
+    static String notlar(Context c) {
+        return c.getSharedPreferences(DinlemeServisi.AYAR, Context.MODE_PRIVATE).getString("notlar", "");
+    }
+
     String calistir(String soz) {
+        synchronized (Komutlar.class) {
+            String s = sade(soz);
+            if (onayBekliyor()) {
+                String is = bekleyen;
+                bekleyen = null;
+                if (s.matches("(evet|onayla|onaylıyorum|tamam)( (ara|gönder|sil|yap))?")) {
+                    if (is.equals("notları sil")) {
+                        ayar().edit().remove("notlar").apply();
+                        return "Notların hepsini sildim.";
+                    }
+                    return yap(is);
+                }
+                if (s.matches("(hayır|iptal|iptal et|vazgeç|vazgeçtim|yok)")) return "İptal ettim.";
+            }
+            bekleyen = null;
+            String ozel = kendi(soz, s);
+            if (ozel != null) return ozel;
+            String soru = onaySorusu(s);
+            if (soru != null) {
+                bekleyen = soz;
+                bekleyenSuresi = System.currentTimeMillis() + 30000;
+                return soru + " Evet ya da hayır deyin.";
+            }
+            return yap(soz);
+        }
+    }
+
+    private android.content.SharedPreferences ayar() {
+        return c.getSharedPreferences(DinlemeServisi.AYAR, Context.MODE_PRIVATE);
+    }
+
+    private String onaySorusu(String s) {
+        if (s.equals("notları sil")) return "Bütün notlar silinsin mi?";
+        if (s.matches("(googleda|google|internette) .+ ara")) return null;
+        if (s.matches(".+ (ara|telefon et)") || s.matches(".+ (mesaj|sms) (yaz|gönder|at)\\b.*")) {
+            return "\"" + s + "\", emin misiniz?";
+        }
+        if (s.matches("(gönder|sil|satın al|öde|onayla|paylaş|ara)\\S*( üzerine| butonuna| düğmesine| tuşuna)? (bas|tıkla|dokun)")) {
+            return "\"" + s + "\", emin misiniz?";
+        }
+        return null;
+    }
+
+    /** Adı, hafızası ve günaydın özeti. */
+    private String kendi(String soz, String s) {
+        if (s.matches("(senin )?(adın|ismin) (ne|nedir)|sen kimsin|kimsin|adını söyle")) {
+            return "Adım Sentinel. Bana Nöbetçi diye de seslenebilirsiniz.";
+        }
+        Matcher not = Pattern.compile("(?:(?:bunu )?(?:unutma|not al|aklında tut)[:,]? (.+))|(?:(.+?)[,]? (?:bunu )?(?:unutma|not al|aklında tut))").matcher(s);
+        if (not.matches()) {
+            String metin = not.group(1) != null ? not.group(1) : not.group(2);
+            String tum = notlar(c) + "- " + metin + "\n";
+            while (tum.length() > 2000 && tum.indexOf('\n') >= 0) tum = tum.substring(tum.indexOf('\n') + 1);
+            ayar().edit().putString("notlar", tum).apply();
+            return "Aklımda: " + metin;
+        }
+        if (s.matches("(notlarım|notları oku|neleri hatırlıyorsun|neyi hatırlıyorsun)")) {
+            String tum = notlar(c);
+            return tum.isEmpty() ? "Henüz bir not yok." : tum.replace("- ", "").replace("\n", ". ");
+        }
+        Matcher sehir = Pattern.compile("(?:benim )?şehrim (.+)").matcher(s);
+        if (sehir.matches()) {
+            ayar().edit().putString("sehir", sehir.group(1)).apply();
+            return "Şehrinizi kaydettim: " + sehir.group(1);
+        }
+        if (s.matches("günaydın( sentinel| nöbetçi)?")) return gunaydin();
+        return null;
+    }
+
+    private String gunaydin() {
+        String zaman = new SimpleDateFormat("HH:mm, d MMMM EEEE", TR).format(new Date());
+        BatteryManager b = (BatteryManager) c.getSystemService(Context.BATTERY_SERVICE);
+        String ozet = "Günaydın! Saat " + zaman + ". Pil yüzde "
+                + b.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) + ".";
+        String sehir = ayar().getString("sehir", "");
+        if (sehir.isEmpty()) return ozet + " Hava durumu için şehrim ve şehrinizin adını söyleyin.";
+        final String[] hava = {" Hava durumunu alamadım."};
+        Thread t = new Thread(() -> {
+            try {
+                JSONObject yer = new JSONObject(indir("https://geocoding-api.open-meteo.com/v1/search?count=1&language=tr&name="
+                        + Uri.encode(sehir))).getJSONArray("results").getJSONObject(0);
+                JSONObject h = new JSONObject(indir("https://api.open-meteo.com/v1/forecast?latitude="
+                        + yer.getDouble("latitude") + "&longitude=" + yer.getDouble("longitude")
+                        + "&current=temperature_2m&daily=temperature_2m_max,precipitation_probability_max&timezone=auto"));
+                JSONObject gun = h.getJSONObject("daily");
+                hava[0] = " " + yer.getString("name") + " şu an "
+                        + Math.round(h.getJSONObject("current").getDouble("temperature_2m")) + " derece, en yüksek "
+                        + Math.round(gun.getJSONArray("temperature_2m_max").getDouble(0)) + ", yağış ihtimali yüzde "
+                        + gun.getJSONArray("precipitation_probability_max").getInt(0) + ".";
+            } catch (Exception ignored) {
+            }
+        });
+        t.start();
+        try {
+            t.join(4000);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        return ozet + hava[0];
+    }
+
+    private static String indir(String adres) throws Exception {
+        HttpURLConnection h = (HttpURLConnection) new URL(adres).openConnection();
+        h.setConnectTimeout(2000);
+        h.setReadTimeout(2000);
+        try (InputStream in = h.getInputStream()) {
+            return new Scanner(in, "UTF-8").useDelimiter("\\A").next();
+        } finally {
+            h.disconnect();
+        }
+    }
+
+    private String yap(String soz) {
         // "açar mısın", "açsana" gibi söylenişleri "aç" yap
         String s = sade(soz).replaceFirst(" (açar mısın|açar mısınız|açabilir misin|açsana|açıver|aç bakalım|aç lütfen)$", " aç");
         try {

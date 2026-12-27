@@ -110,6 +110,11 @@ public class MainActivity extends Activity {
             }
 
             @JavascriptInterface
+            public String hafiza() {
+                return Komutlar.notlar(MainActivity.this);
+            }
+
+            @JavascriptInterface
             public String komut(String soz) {
                 String s = Komutlar.sade(soz);
                 if (s.matches("arka ?plan(da)? dinlemeyi (aç|başlat|kapat|durdur)")) {
