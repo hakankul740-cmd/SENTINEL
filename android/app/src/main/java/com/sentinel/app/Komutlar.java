@@ -41,7 +41,8 @@ final class Komutlar {
     }
 
     String calistir(String soz) {
-        String s = sade(soz);
+        // "açar mısın", "açsana" gibi söylenişleri "aç" yap
+        String s = sade(soz).replaceFirst(" (açar mısın|açar mısınız|açabilir misin|açsana|açıver|aç bakalım|aç lütfen)$", " aç");
         try {
             if (s.matches(".*\\bfener(i|ini)?\\b.*\\b(aç|yak|kapat|söndür)")) {
                 return fener(!s.matches(".*(kapat|söndür)"));
@@ -256,26 +257,36 @@ final class Komutlar {
         return "Bu telefonda fener bulamadım.";
     }
 
+    // "Instagram" ve "instagram" aynı sayılsın diye ı harfi i yapılır
+    private static String duz(String x) {
+        return x.toLowerCase(TR).replace('ı', 'i').replaceAll("[\\s.'’-]", "");
+    }
+
     private String uygulama(String istenen, boolean acilsin) {
-        String hedef = istenen.replace(" ", "");
+        String hedef = duz(istenen)
+                .replaceFirst("^(vatsap|watsap|votsap|vatsapp)", "whatsapp")
+                .replaceFirst("^(yutup|yutub|yutüp)", "youtube")
+                .replaceFirst("^(feysbuk|feys)", "facebook")
+                .replaceFirst("^insta(?!gram)", "instagram");
         PackageManager pm = c.getPackageManager();
         Intent ana = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
         String paket = null, ad = null;
         int puan = 0;
         for (ResolveInfo r : pm.queryIntentActivities(ana, 0)) {
             String etiket = r.loadLabel(pm).toString();
-            String e = etiket.toLowerCase(TR).replace(" ", "");
+            String e = duz(etiket);
             int p = 0;
             if (e.equals(hedef)) p = 1000;
             else if (e.length() >= 2 && hedef.startsWith(e) && hedef.length() - e.length() <= 3) p = 500 + e.length();
-            else if (hedef.length() >= 4 && e.startsWith(hedef)) p = hedef.length();
+            else if (hedef.length() >= 4 && e.startsWith(hedef)) p = 100 + hedef.length();
+            else if (hedef.length() >= 4 && e.contains(hedef)) p = hedef.length();
             if (p > puan) {
                 puan = p;
                 ad = etiket;
                 paket = r.activityInfo.packageName;
             }
         }
-        if (paket == null) return null;
+        if (paket == null) return null; // bulunamazsa Gemini doğru adı tahmin etmeyi dener
         if (!acilsin) return "Android başka uygulamaları kapatmama izin vermiyor. Son uygulamalar ekranından kapatabilirsiniz.";
         ac(pm.getLaunchIntentForPackage(paket));
         return "-";
