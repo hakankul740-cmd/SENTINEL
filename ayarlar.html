@@ -400,9 +400,10 @@
         <section class="card">
           <div class="label">13. Gemini Modeli</div>
           <select id="geminiModel">
-            <option value="gemini-2.5-flash">2.5-flash (Hızlı)</option>
-            <option value="gemini-2.5-pro">2.5-pro (Analiz)</option>
-            <option value="gemini-2.5-flash-lite">2.5-flash-lite</option>
+            <option value="gemini-helium">Helium (En yeni)</option>
+            <option value="gemini-3.8-flash">3.8-flash (Hızlı)</option>
+            <option value="gemini-3.1-pro-preview">3.1-pro (Analiz)</option>
+            <option value="gemini-3.5-flash-lite">3.5-flash-lite</option>
           </select>
         </section>
 
@@ -500,7 +501,7 @@
       glassAlpha: 0.58,
       borderAlpha: 0.72,
       animLevel: "full",
-      geminiModel: "gemini-2.5-flash",
+      geminiModel: "gemini-helium",
       temperature: 0.4,
       systemPrompt: "Sen Gardiyan modundaki güvenlik asistanısın. Kısa, net ve disiplinli yanıt ver.",
       responseLen: "short",
@@ -550,6 +551,9 @@
         if (el.type === "checkbox") el.checked = Boolean(d[k]);
         else el.value = d[k];
       }
+      // Eski kayıtlı model adı listede yoksa varsayılanı seç
+      const m = document.getElementById("geminiModel");
+      if (!m.value) m.value = DEFAULTS.geminiModel;
       applyVisuals(d);
     }
 
@@ -587,22 +591,46 @@
     });
 
     document.getElementById("testKey").addEventListener("click", async () => {
-      const key = document.getElementById("geminiKey").value.trim();
-      const model = document.getElementById("geminiModel").value;
+      const input = document.getElementById("geminiKey");
+      // Kopyalarken gelen boşluk, tırnak ve görünmez karakterleri temizle
+      const key = input.value.replace(/[^A-Za-z0-9._-]/g, "");
+      input.value = key;
+      const select = document.getElementById("geminiModel");
       const status = document.getElementById("keyStatus");
       if (!key) {
         status.textContent = "Önce API anahtarı gir.";
         return;
       }
       status.textContent = "Kontrol ediliyor...";
-      try {
-        const res = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}?key=${encodeURIComponent(key)}`
-        );
-        status.textContent = res.ok ? "Anahtar geçerli." : "Anahtar veya model reddedildi.";
-      } catch {
-        status.textContent = "Ağ hatası oluştu.";
+      // Seçili model çalışmazsa sırayla diğerlerini dene
+      const modeller = [...new Set([select.value, ...[...select.options].map((o) => o.value)])];
+      let hata = "";
+      for (const model of modeller) {
+        try {
+          const res = await fetch(
+            `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+            {
+              method: "POST",
+              signal: AbortSignal.timeout(20000),
+              headers: { "Content-Type": "application/json", "x-goog-api-key": key },
+              body: JSON.stringify({ contents: [{ parts: [{ text: "Merhaba" }] }] })
+            }
+          );
+          if (res.ok) {
+            select.value = model;
+            status.textContent = `Bağlantı başarılı: ${model} (kaydedildi)`;
+            saveSettings("Anahtar kaydedildi.");
+            return;
+          }
+          const err = await res.json().catch(() => ({}));
+          hata = `Hata ${res.status}: ${err.error?.message || "Bilinmeyen hata"}`;
+          if (res.status === 401 || /API key/i.test(hata)) break;
+        } catch (e) {
+          hata = e.name === "TimeoutError" ? "20 saniyede cevap gelmedi. İnterneti veya TrebEdit önizlemesini kontrol edin." : `Ağ hatası: ${e.message}`;
+          break;
+        }
       }
+      status.textContent = hata;
     });
 
     document.getElementById("exportBtn").addEventListener("click", () => {
@@ -657,12 +685,14 @@
   window.addEventListener('DOMContentLoaded', function() {
     const v = document.getElementById('ayarlarKesinVideo');
     if (v) {
-      v.muted = true;
+      // SES: önce sesli oynatmayı dene; tarayıcı engellerse sessiz başlat, ilk dokunuşta sesi aç
+      const sesiAc = function() { v.muted = false; v.play(); };
+      v.muted = false;
       v.play().catch(function() {
-        // Otomatik oynatma beklerse ekrana ilk dokunuşta başlat
-        document.body.addEventListener('touchstart', function() {
-          v.play();
-        }, { once: true });
+        v.muted = true;
+        v.play().catch(function() {});
+        document.addEventListener('touchend', sesiAc, { once: true, capture: true });
+        document.addEventListener('click', sesiAc, { once: true, capture: true });
       });
     }
   });

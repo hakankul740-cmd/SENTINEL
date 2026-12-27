@@ -1,0 +1,23 @@
+plugins { id "com.android.application" }
+
+android {
+    namespace "com.sentinel.app"
+    compileSdk 35
+    defaultConfig {
+        applicationId "com.sentinel.app"
+        minSdk 26
+        targetSdk 34
+        versionCode 1
+        versionName "1.0"
+    }
+    sourceSets { main { assets.srcDirs += [layout.buildDirectory.dir("web").get().asFile] } }
+}
+
+// Depo kökündeki sayfa, video ve resimleri uygulamaya kopyala
+tasks.register("copyWeb", Copy) {
+    from(rootProject.projectDir.parentFile) { include "*.html", "*.mp4", "*.jpg", "*.png" }
+    into layout.buildDirectory.dir("web")
+}
+preBuild.dependsOn "copyWeb"
+
+dependencies { implementation "androidx.webkit:webkit:1.12.1" }

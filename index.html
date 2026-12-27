@@ -1210,5 +1210,140 @@ window.addEventListener('DOMContentLoaded', function() {
   introDiv.appendChild(introVid);
   introDiv.appendChild(skipBtn);
   document.body.appendChild(introDiv);
+
+  // SES: önce sesli oynatmayı dene; tarayıcı engellerse sessiz başlat, ilk dokunuşta sesi aç
+  introVid.muted = false;
+  function sesiAc(e) {
+    if (e.target === skipBtn || !introDiv.isConnected) return;
+    introVid.muted = false;
+    introVid.play();
+  }
+  introVid.play().catch(function() {
+    introVid.muted = true;
+    introVid.play();
+    document.addEventListener('touchend', sesiAc, { once: true, capture: true });
+    document.addEventListener('click', sesiAc, { once: true, capture: true });
+  });
 });
+</script>
+<script>
+// GEMINI: insan gibi sohbet ve doğal sesle yanıt (anahtar Ayarlar sayfasından okunur)
+(function () {
+  var gecmis = [], ctx = null, kaynak = null, mesgul = false;
+  var API = 'https://generativelanguage.googleapis.com/v1beta/models/';
+  var SES = 'Kore'; // başka bir Gemini sesi için burayı değiştirin
+  var durum = function (t) { document.getElementById('voiceStatus').textContent = t; };
+
+  function ayarlar() {
+    try { return JSON.parse(localStorage.getItem('gardiyan_settings_v1') || '{}'); } catch (e) { return {}; }
+  }
+
+  async function istek(model, key, govde) {
+    var r = await fetch(API + encodeURIComponent(model) + ':generateContent', {
+      method: 'POST',
+      signal: AbortSignal.timeout(30000),
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+      body: JSON.stringify(govde)
+    });
+    var j = await r.json().catch(function () { return {}; });
+    if (!r.ok) throw new Error('Hata ' + r.status + ': ' + ((j.error && j.error.message) || 'Bilinmeyen hata'));
+    return (j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts) || [];
+  }
+
+  // Ham PCM gelirse WAV başlığı ekle; WAV gelirse olduğu gibi kullan
+  function sesVerisi(d) {
+    var bin = atob(d.data), n = bin.length;
+    var wav = bin.slice(0, 4) === 'RIFF';
+    var bas = wav ? 0 : 44;
+    var b = new Uint8Array(bas + n);
+    for (var i = 0; i < n; i++) b[bas + i] = bin.charCodeAt(i);
+    if (!wav) {
+      var v = new DataView(b.buffer);
+      var hz = Number((/rate=(\d+)/.exec(d.mimeType || '') || [])[1]) || 24000;
+      var yaz = function (o, s) { for (var k = 0; k < s.length; k++) b[o + k] = s.charCodeAt(k); };
+      yaz(0, 'RIFF'); v.setUint32(4, 36 + n, true); yaz(8, 'WAVEfmt ');
+      v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+      v.setUint32(24, hz, true); v.setUint32(28, hz * 2, true);
+      v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+      yaz(36, 'data'); v.setUint32(40, n, true);
+    }
+    return b.buffer;
+  }
+
+  async function seslendir(metin, key, a) {
+    try {
+      var p = await istek('gemini-3.8-flash-tts', key, {
+        contents: [{ role: 'user', parts: [{ text: metin }] }],
+        generationConfig: {
+          responseModalities: ['AUDIO'],
+          speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: SES } } }
+        }
+      });
+      var ses = p.find(function (x) { return x.inlineData; });
+      var tampon = await ctx.decodeAudioData(sesVerisi(ses.inlineData));
+      kaynak = ctx.createBufferSource();
+      kaynak.buffer = tampon;
+      kaynak.connect(ctx.destination);
+      kaynak.start();
+    } catch (e) {
+      // Gemini sesi alınamazsa telefonun kendi Türkçe sesiyle oku
+      if (!window.speechSynthesis) return alert(metin);
+      var u = new SpeechSynthesisUtterance(metin);
+      u.lang = 'tr-TR';
+      u.rate = a.speechRate || 1;
+      u.pitch = a.voicePitch || 1;
+      speechSynthesis.speak(u);
+    }
+  }
+
+  window.sendCmd = async function () {
+    var giris = document.getElementById('cmdInput');
+    var soru = giris.value.trim();
+    if (!soru || mesgul) return;
+    var a = ayarlar();
+    a.geminiKey = (a.geminiKey || '').replace(/[^A-Za-z0-9._-]/g, '');
+    if (!a.geminiKey) return alert('Önce Ayarlar sayfasında Gemini API anahtarını girip Kaydet\'e basın.');
+
+    // Ses iznini dokunma anında aç
+    var AC = window.AudioContext || window.webkitAudioContext;
+    ctx = ctx || new AC();
+    ctx.resume();
+    if (kaynak) { try { kaynak.stop(); } catch (e) {} }
+    if (window.speechSynthesis) speechSynthesis.cancel();
+
+    mesgul = true;
+    giris.value = '';
+    durum('DÜŞÜNÜYOR...');
+    try {
+      var model = /^gemini-(3|4|helium)/.test(a.geminiModel || '') ? a.geminiModel : 'gemini-helium';
+      var mesajlar = gecmis.concat({ role: 'user', parts: [{ text: soru }] });
+      var govde = {
+        systemInstruction: { parts: [{ text: (a.systemPrompt || '') +
+          '\nTürkçe, gerçek bir insanla sohbet eder gibi konuş: sıcak, doğal, günlük dille. ' +
+          'Kısa cümleler kur. Madde işareti, başlık, emoji veya markdown kullanma.' }] },
+        contents: mesajlar
+      };
+      // Seçili model çalışmazsa yedek modelleri dene
+      var modeller = [model, 'gemini-3.8-flash', 'gemini-3.5-flash-lite'], p;
+      for (var i = 0; i < modeller.length; i++) {
+        try { p = await istek(modeller[i], a.geminiKey, govde); break; }
+        catch (hata) {
+          if (i === modeller.length - 1 || !/Hata (400|403|404|429|500|503)/.test(hata.message) || /API key/i.test(hata.message)) throw hata;
+        }
+      }
+      var cevap = p.filter(function (x) { return x.text && !x.thought; })
+        .map(function (x) { return x.text; }).join('').trim();
+      if (!cevap) throw new Error('Gemini boş yanıt verdi.');
+      gecmis = mesajlar.concat({ role: 'model', parts: [{ text: cevap }] }).slice(-12);
+      if (a.autoSpeak === false) alert(cevap);
+      else await seslendir(cevap, a.geminiKey, a);
+    } catch (e) {
+      giris.value = soru;
+      alert(e.message);
+    } finally {
+      mesgul = false;
+      durum('SES ALGILAMA: AKTİF');
+    }
+  };
+})();
 </script>
