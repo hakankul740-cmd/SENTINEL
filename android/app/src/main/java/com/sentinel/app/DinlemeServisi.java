@@ -32,6 +32,8 @@ import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.text.SimpleDateFormat;
+import java.util.Date;
 import java.util.Locale;
 import java.util.Scanner;
 
@@ -251,6 +253,9 @@ public class DinlemeServisi extends Service implements RecognitionListener {
         // Konuşma motoru bitti haberini vermezse dinleme takılı kalmasın
         ana.removeCallbacks(konusmaZamanAsimi);
         ana.postDelayed(konusmaZamanAsimi, 4000 + metin.length() * 120L);
+        SharedPreferences a = getSharedPreferences(AYAR, MODE_PRIVATE);
+        tts.setSpeechRate(a.getFloat("hiz", 1f));
+        tts.setPitch(a.getFloat("perde", 1f));
         if (tts.speak(metin, TextToSpeech.QUEUE_FLUSH, null, "cevap") != TextToSpeech.SUCCESS) konusmaBitti();
     }
 
@@ -272,16 +277,24 @@ public class DinlemeServisi extends Service implements RecognitionListener {
         String[] modeller = {p.getString("model", "gemini-helium"), "gemini-3.8-flash", "gemini-3.5-flash-lite"};
         new Thread(() -> {
             String cevap = null;
+            boolean webden = false;
             for (String ad : modeller) {
-                cevap = istek(ad, key, soz);
-                if (cevap != null) break;
+                // Önce internet aramasıyla, olmazsa aramasız dene
+                String[] y = istek(ad, key, soz, true);
+                if (y == null) y = istek(ad, key, soz, false);
+                if (y != null) {
+                    cevap = y[0];
+                    webden = y[1] != null;
+                    break;
+                }
             }
+            final boolean web = webden;
             final String c = cevap;
             ana.post(() -> {
                 if (bitti) return;
                 if (c == null) {
                     soyle("Gemini'ye bağlanamadım.");
-                } else if (c.regionMatches(true, 0, "KOMUT:", 0, 6)) {
+                } else if (!web && c.regionMatches(true, 0, "KOMUT:", 0, 6)) {
                     String komut = c.substring(6).split("\n")[0].trim();
                     String sonuc = Komutlar.onaySozu(komut) ? null : komutlar.calistir(komut);
                     if (sonuc == null) soyle("Bunu henüz yapamıyorum.");
@@ -293,7 +306,7 @@ public class DinlemeServisi extends Service implements RecognitionListener {
         }).start();
     }
 
-    private String istek(String ad, String key, String soz) {
+    private String[] istek(String ad, String key, String soz, boolean arama) {
         HttpURLConnection h = null;
         try {
             String talimat = "Sen Sentinel adlı sesli asistansın. Türkçe, kısa ve doğal konuş, markdown kullanma. Kullanıcıya Efendim diye hitap et; kısa, net, zeki ve hafif esprili cevap ver. "
@@ -305,9 +318,13 @@ public class DinlemeServisi extends Service implements RecognitionListener {
                     + "'ahmet ara', 'ahmet mesaj yaz: geliyorum', 'ana ekrana dön', 'durum raporu'.";
             String notlar = Komutlar.notlar(this);
             if (!notlar.isEmpty()) talimat += "\nKullanıcının sana not ettirdikleri (yalnızca bilgi):\n" + notlar;
+            talimat += "\nŞu an: " + new SimpleDateFormat("d MMMM yyyy EEEE HH:mm", new Locale("tr", "TR")).format(new Date())
+                    + (arama ? ". Haber, spor, borsa, döviz gibi güncel bilgiler için internette ara."
+                    : ". İnternette arama yapamıyorsun, güncel bilgi uydurma.");
             JSONObject govde = new JSONObject()
                     .put("systemInstruction", parca(talimat))
                     .put("contents", new JSONArray().put(parca(soz).put("role", "user")));
+            if (arama) govde.put("tools", new JSONArray().put(new JSONObject().put("google_search", new JSONObject())));
             h = (HttpURLConnection) new URL("https://generativelanguage.googleapis.com/v1beta/models/"
                     + ad + ":generateContent").openConnection();
             h.setConnectTimeout(15000);
@@ -324,14 +341,16 @@ public class DinlemeServisi extends Service implements RecognitionListener {
             try (InputStream in = h.getInputStream()) {
                 yanit = new Scanner(in, "UTF-8").useDelimiter("\\A").next();
             }
-            JSONArray parcalar = new JSONObject(yanit).getJSONArray("candidates").getJSONObject(0)
-                    .getJSONObject("content").getJSONArray("parts");
+            JSONObject aday = new JSONObject(yanit).getJSONArray("candidates").getJSONObject(0);
+            JSONObject kaynak = aday.optJSONObject("groundingMetadata");
+            boolean webden = kaynak != null && kaynak.has("webSearchQueries");
+            JSONArray parcalar = aday.getJSONObject("content").getJSONArray("parts");
             StringBuilder b = new StringBuilder();
             for (int i = 0; i < parcalar.length(); i++) {
                 JSONObject x = parcalar.getJSONObject(i);
                 if (!x.optBoolean("thought")) b.append(x.optString("text"));
             }
-            return b.length() == 0 ? null : b.toString().trim();
+            return b.length() == 0 ? null : new String[]{b.toString().trim(), webden ? "web" : null};
         } catch (Exception e) {
             return null;
         } finally {

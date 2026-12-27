@@ -2,10 +2,12 @@ package com.sentinel.app;
 
 import android.Manifest;
 import android.accessibilityservice.AccessibilityService;
+import android.app.ActivityManager;
 import android.app.Activity;
 import android.app.SearchManager;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.database.Cursor;
@@ -17,6 +19,8 @@ import android.net.NetworkCapabilities;
 import android.net.Uri;
 import android.os.BatteryManager;
 import android.os.Build;
+import android.os.Environment;
+import android.os.StatFs;
 import android.provider.AlarmClock;
 import android.provider.ContactsContract;
 import android.provider.MediaStore;
@@ -49,7 +53,8 @@ final class Komutlar {
 
     static String sade(String s) {
         return s.toLowerCase(TR).replaceAll("[.,!?'’]", "").trim()
-                .replaceFirst("^(hey )?sentinel\\s*", "");
+                .replaceFirst("^(hey )?sentinel\\s*", "")
+                .replaceFirst(" (arar mısın|arar mısınız|arasana|arayabilir misin|arayıver|ara lütfen)$", " ara");
     }
 
     // Onay bekleyen işlem (arama, mesaj, gönder, silme)
@@ -136,6 +141,21 @@ final class Komutlar {
             return "Şehrinizi kaydettim: " + sehir.group(1);
         }
         if (s.matches("günaydın( sentinel| nöbetçi)?")) return gunaydin();
+        if (s.matches("(şu an )?saat (kaç|kaç oldu|kaçtır)|saati (söyle|oku)")) {
+            return "Saat " + new SimpleDateFormat("HH:mm", TR).format(new Date()) + ".";
+        }
+        if (s.matches("(bugün )?(günlerden ne|tarih ne|ayın kaçı)|bugünün tarihi( ne)?|tarihi (söyle|oku)")) {
+            return "Bugün " + new SimpleDateFormat("d MMMM yyyy, EEEE", TR).format(new Date()) + ".";
+        }
+        if (s.matches(".*\\bhava (durumu.*|nasıl.*|kaç derece.*)") && !s.matches(".*(google|internette).*")) {
+            return hava(s);
+        }
+        if (s.matches("(telefon|sistem|cihaz) (bilgisi|bilgileri|durumu)( ver| söyle| oku)?"
+                + "|(pil|şarj) (süresi|bilgisi|sıcaklığı).*|.*(depolama|ram|boş alan|ne kadar yer).*(durumu|kaldı|var|ne kadar|bilgisi)")) {
+            return telefonBilgisi();
+        }
+        String ton = sesTonu(s);
+        if (ton != null) return ton;
         if (s.matches("(sistem )?durum raporu( ver)?|rapor ver")) return durumRaporu();
         return null;
     }
@@ -158,19 +178,41 @@ final class Komutlar {
                 + b.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) + ".";
         String sehir = ayar().getString("sehir", "");
         if (sehir.isEmpty()) return ozet + " Hava durumu için şehrim ve şehrinizin adını söyleyin.";
-        final String[] hava = {" Hava durumunu alamadım."};
+        return ozet + " " + tahmin(sehir, 0);
+    }
+
+    private String hava(String s) {
+        StringBuilder yer = new StringBuilder();
+        for (String k : s.split(" ")) {
+            if (!k.matches("hava.*|durum.*|nasıl.*|kaç|derece.*|bugün|yarın|bana|şu|an|anda|için|söyle|oku|ver|ne|olacak")) {
+                yer.append(k).append(' ');
+            }
+        }
+        String sehir = yer.toString().trim();
+        if (sehir.isEmpty()) sehir = ayar().getString("sehir", "");
+        if (sehir.isEmpty()) return "Hangi şehir? Örneğin: şehrim İstanbul.";
+        return tahmin(sehir, s.contains("yarın") ? 1 : 0);
+    }
+
+    private String tahmin(String sehir, int gunNo) {
+        final String[] hava = {"Hava durumunu alamadım."};
         Thread t = new Thread(() -> {
             try {
-                JSONObject yer = new JSONObject(indir("https://geocoding-api.open-meteo.com/v1/search?count=1&language=tr&name="
-                        + Uri.encode(sehir))).getJSONArray("results").getJSONObject(0);
+                String adres = "https://geocoding-api.open-meteo.com/v1/search?count=1&language=tr&name=";
+                JSONObject bulunan = new JSONObject(indir(adres + Uri.encode(sehir)));
+                if (!bulunan.has("results")) { // "ankarada" gibi ekli söyleniş
+                    bulunan = new JSONObject(indir(adres + Uri.encode(sehir.replaceFirst("(da|de|ta|te)$", ""))));
+                }
+                JSONObject yer = bulunan.getJSONArray("results").getJSONObject(0);
                 JSONObject h = new JSONObject(indir("https://api.open-meteo.com/v1/forecast?latitude="
                         + yer.getDouble("latitude") + "&longitude=" + yer.getDouble("longitude")
                         + "&current=temperature_2m&daily=temperature_2m_max,precipitation_probability_max&timezone=auto"));
                 JSONObject gun = h.getJSONObject("daily");
-                hava[0] = " " + yer.getString("name") + " şu an "
-                        + Math.round(h.getJSONObject("current").getDouble("temperature_2m")) + " derece, en yüksek "
-                        + Math.round(gun.getJSONArray("temperature_2m_max").getDouble(0)) + ", yağış ihtimali yüzde "
-                        + gun.getJSONArray("precipitation_probability_max").getInt(0) + ".";
+                String simdi = gunNo == 0 ? " şu an "
+                        + Math.round(h.getJSONObject("current").getDouble("temperature_2m")) + " derece," : " yarın";
+                hava[0] = yer.getString("name") + simdi + " en yüksek "
+                        + Math.round(gun.getJSONArray("temperature_2m_max").getDouble(gunNo)) + ", yağış ihtimali yüzde "
+                        + gun.getJSONArray("precipitation_probability_max").getInt(gunNo) + ".";
             } catch (Exception ignored) {
             }
         });
@@ -180,7 +222,59 @@ final class Komutlar {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
-        return ozet + hava[0];
+        return hava[0];
+    }
+
+    private String telefonBilgisi() {
+        BatteryManager b = (BatteryManager) c.getSystemService(Context.BATTERY_SERVICE);
+        Intent pil = c.registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+        StringBuilder r = new StringBuilder(Build.MANUFACTURER + " " + Build.MODEL + ", Android "
+                + Build.VERSION.RELEASE + ". Pil yüzde "
+                + b.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY));
+        if (b.isCharging()) {
+            r.append(", şarj oluyor");
+            if (Build.VERSION.SDK_INT >= 28 && b.computeChargeTimeRemaining() > 0) {
+                r.append(", dolmasına yaklaşık ").append(b.computeChargeTimeRemaining() / 60000).append(" dakika");
+            }
+        }
+        if (pil != null) {
+            r.append(", pil sıcaklığı ").append(pil.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) / 10).append(" derece");
+        }
+        StatFs d = new StatFs(Environment.getDataDirectory().getPath());
+        ActivityManager.MemoryInfo m = new ActivityManager.MemoryInfo();
+        ((ActivityManager) c.getSystemService(Context.ACTIVITY_SERVICE)).getMemoryInfo(m);
+        long gb = 1024L * 1024 * 1024;
+        r.append(". Depolamada ").append(d.getAvailableBytes() / gb).append(" gigabayt boş, toplam ")
+                .append(d.getTotalBytes() / gb).append(". Boş bellek ")
+                .append(String.format(TR, "%.1f", m.availMem / (double) gb)).append(" gigabayt.");
+        return r.toString();
+    }
+
+    /** Ses tonu seçimi: Gemini sesi, telefon sesinin perdesi ve hızı. */
+    private String sesTonu(String s) {
+        String ad = null, gemini = "Kore";
+        float perde = 1f;
+        if (s.matches("sesini değiştir|ses tonunu değiştir|farklı (bir )?sesle konuş")) {
+            String[] sira = {"normal", "erkek", "ince", "neşeli", "kalın"};
+            int i = (java.util.Arrays.asList(sira).indexOf(ayar().getString("ton", "normal")) + 1) % sira.length;
+            s = sira[i] + " ses";
+        }
+        Matcher m = Pattern.compile("(normal|kadın|erkek|kalın|ince|neşeli) ses(i|le konuş| tonu| kullan)?").matcher(s);
+        if (m.matches()) {
+            ad = m.group(1);
+            if (ad.equals("erkek")) { gemini = "Charon"; perde = 0.75f; }
+            else if (ad.equals("kalın")) { gemini = "Fenrir"; perde = 0.6f; }
+            else if (ad.equals("ince")) { gemini = "Aoede"; perde = 1.4f; }
+            else if (ad.equals("neşeli")) { gemini = "Puck"; perde = 1.2f; }
+            ayar().edit().putString("ton", ad).putString("ses", gemini).putFloat("perde", perde).apply();
+            return "Tamam Efendim, " + ad + " sese geçtim.";
+        }
+        if (s.matches("(daha )?(hızlı|yavaş|normal hızda) konuş")) {
+            float hiz = s.contains("hızlı") ? 1.3f : s.contains("yavaş") ? 0.8f : 1f;
+            ayar().edit().putFloat("hiz", hiz).apply();
+            return "Tamam, böyle konuşacağım.";
+        }
+        return null;
     }
 
     private static String indir(String adres) throws Exception {
@@ -383,18 +477,18 @@ final class Komutlar {
 
     /** Rehberden arama ve mesaj. Gönderme ve arama tuşuna kullanıcı kendisi basar. */
     private String kisiler(String soz, String s) throws Exception {
+        s = s.replaceFirst("^rehber(de|den|deki)? ", "");
+        Matcher numara = Pattern.compile("(.+?) (telefon )?numarası(nı)?( ne| kaç| nedir| söyle| oku)?").matcher(s);
+        boolean sor = numara.matches();
         Matcher ara = Pattern.compile("(.+?) (ara|telefon et)").matcher(s);
         Matcher mesaj = Pattern.compile("(.+?) (whatsapp(tan|dan)? )?(mesaj|sms) (yaz|gönder|at)\\b.*").matcher(s);
         boolean yaz = mesaj.matches();
-        if (!yaz && !ara.matches()) return null;
+        if (!sor && !yaz && !ara.matches()) return null;
         if (c.checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
-            if (c instanceof Activity) {
-                ((Activity) c).runOnUiThread(() -> ((Activity) c)
-                        .requestPermissions(new String[]{Manifest.permission.READ_CONTACTS}, 3));
-            }
-            return "Rehber izni verin, sonra tekrar söyleyin.";
+            ac(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + c.getPackageName())));
+            return "Rehber izni kapalı. Açılan ekranda İzinler, Kişiler, İzin ver deyin, sonra tekrar söyleyin.";
         }
-        String hedef = (yaz ? mesaj.group(1) : ara.group(1)).replace(" ", "");
+        String hedef = kat(sor ? numara.group(1) : yaz ? mesaj.group(1) : ara.group(1)).replace(" ", "");
         Map<String, String> bulunan = new LinkedHashMap<>(); // numara -> ad
         int puan = 1;
         try (Cursor k = c.getContentResolver().query(ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
@@ -403,20 +497,22 @@ final class Komutlar {
             while (k != null && k.moveToNext()) {
                 String ad = k.getString(0), no = k.getString(1);
                 if (ad == null || no == null) continue;
-                String tam = ad.toLowerCase(TR).replace(" ", "");
-                int p = uyar(hedef, tam) ? 3 : uyar(hedef, ad.toLowerCase(TR).split(" ")[0]) ? 2 : 0;
+                String sadeAd = kat(ad), tam = sadeAd.replace(" ", "");
+                int p = uyar(hedef, tam) ? 3 : uyar(hedef, sadeAd.split(" ")[0]) ? 2
+                        : hedef.length() >= 4 && tam.contains(hedef) ? 1 : 0;
                 if (p == 0 || p < puan) continue;
                 if (p > puan) bulunan.clear();
                 puan = p;
                 bulunan.put(no.replaceAll("[^+0-9]", ""), ad);
             }
         }
-        if (bulunan.isEmpty()) return "Rehberde bu adı bulamadım.";
+        if (bulunan.isEmpty()) return "Rehberde " + hedef + " adını bulamadım.";
         if (bulunan.size() > 1) {
             return "Birden fazla kayıt var: " + String.join(", ", bulunan.values()) + ". Tam adını söyleyin.";
         }
         String no = bulunan.keySet().iterator().next();
         String ad = bulunan.get(no);
+        if (sor) return ad + " numarası: " + no.replaceAll("(.{3})", "$1 ").trim();
         if (!yaz) {
             ac(new Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + Uri.encode(no))));
             return ad + " numarasını açtım, arama tuşuna basın.";
@@ -432,6 +528,13 @@ final class Komutlar {
             ac(new Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:" + Uri.encode(no))).putExtra("sms_body", metin));
         }
         return ad + " için mesajı hazırladım, gönder tuşuna basın.";
+    }
+
+    // Türkçe harf farkları ve emojiler eşleşmeyi bozmasın
+    private static String kat(String x) {
+        return x.toLowerCase(TR).replace('ç', 'c').replace('ğ', 'g').replace('ı', 'i').replace('ö', 'o')
+                .replace('ş', 's').replace('ü', 'u').replace('â', 'a')
+                .replaceAll("[^\\p{L}\\p{N} ]", "").replaceAll("\\s+", " ").trim();
     }
 
     // "ahmeti", "anneme" gibi ekli söylenişleri de kabul eder

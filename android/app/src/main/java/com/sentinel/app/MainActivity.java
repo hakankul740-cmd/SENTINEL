@@ -50,6 +50,7 @@ public class MainActivity extends Activity {
     private String kopru = "";
     private Komutlar komutlar;
     private boolean izinSorulduMu;
+    private boolean rehberIstendi;
     private WebView web;
 
     @Override
@@ -92,8 +93,9 @@ public class MainActivity extends Activity {
                         Toast.makeText(MainActivity.this, metin, Toast.LENGTH_LONG).show();
                         return;
                     }
-                    tts.setSpeechRate(hiz);
-                    tts.setPitch(perde);
+                    SharedPreferences a = getSharedPreferences(DinlemeServisi.AYAR, MODE_PRIVATE);
+                    tts.setSpeechRate(hiz * a.getFloat("hiz", 1f));
+                    tts.setPitch(perde * a.getFloat("perde", 1f));
                     tts.speak(metin, TextToSpeech.QUEUE_FLUSH, null, "cevap");
                 });
             }
@@ -107,6 +109,11 @@ public class MainActivity extends Activity {
             public void ayarla(String key, String model) {
                 getSharedPreferences(DinlemeServisi.AYAR, MODE_PRIVATE).edit()
                         .putString("key", key).putString("model", model).apply();
+            }
+
+            @JavascriptInterface
+            public String ses() {
+                return getSharedPreferences(DinlemeServisi.AYAR, MODE_PRIVATE).getString("ses", "Kore");
             }
 
             @JavascriptInterface
@@ -177,6 +184,12 @@ public class MainActivity extends Activity {
             requestPermissions(izinler, 4);
             return;
         }
+        if (checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED
+                && !rehberIstendi) {
+            rehberIstendi = true;
+            requestPermissions(new String[]{Manifest.permission.READ_CONTACTS}, 3);
+            return;
+        }
         if (!DinlemeServisi.calisiyor) startForegroundService(new Intent(this, DinlemeServisi.class));
         if (!Settings.canDrawOverlays(this) && !p.getBoolean("ustte_soruldu", false)) {
             p.edit().putBoolean("ustte_soruldu", true).apply();
@@ -223,7 +236,7 @@ public class MainActivity extends Activity {
     @Override
     public void onRequestPermissionsResult(int istek, String[] izinler, int[] sonuc) {
         super.onRequestPermissionsResult(istek, izinler, sonuc);
-        if (istek == 4 && mikrofonIzni()) dinlemeyiBaslat();
+        if ((istek == 3 || istek == 4) && mikrofonIzni()) dinlemeyiBaslat();
     }
 
     private void sesDinle() {
