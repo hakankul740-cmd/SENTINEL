@@ -1,9 +1,14 @@
 package com.sentinel.app;
 
+import android.Manifest;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.os.Build;
+import android.provider.Settings;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.net.Uri;
@@ -43,6 +48,7 @@ public class MainActivity extends Activity {
     private String fotoSorusu = "";
     private String kopru = "";
     private Komutlar komutlar;
+    private boolean izinSorulduMu;
     private WebView web;
 
     @Override
@@ -97,7 +103,19 @@ public class MainActivity extends Activity {
             }
 
             @JavascriptInterface
+            public void ayarla(String key, String model) {
+                getSharedPreferences(DinlemeServisi.AYAR, MODE_PRIVATE).edit()
+                        .putString("key", key).putString("model", model).apply();
+            }
+
+            @JavascriptInterface
             public String komut(String soz) {
+                String s = Komutlar.sade(soz);
+                if (s.matches("arka ?plan(da)? dinlemeyi (aç|başlat|kapat|durdur)")) {
+                    boolean ac = s.matches(".*(aç|başlat)");
+                    runOnUiThread(() -> arkaPlan(ac));
+                    return ac ? "Arka planda dinliyorum. Nöbetçi demeniz yeterli." : "Arka plan dinleme kapatıldı.";
+                }
                 String sonuc = komutlar.calistir(soz);
                 if (!Komutlar.KAMERA.equals(sonuc)) return sonuc;
                 runOnUiThread(() -> fotoCek(soz));
@@ -130,8 +148,65 @@ public class MainActivity extends Activity {
         web.loadUrl("https://" + HOST + "/assets/index.html");
     }
 
+    private void arkaPlan(boolean ac) {
+        getSharedPreferences(DinlemeServisi.AYAR, MODE_PRIVATE).edit().putBoolean("dinle", ac).apply();
+        if (ac) dinlemeyiBaslat();
+        else stopService(new Intent(this, DinlemeServisi.class));
+    }
+
+    private boolean mikrofonIzni() {
+        return checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    /** İzinler tamamsa arka plan dinleme servisini başlatır, eksikse bir kez ister. */
+    private void dinlemeyiBaslat() {
+        SharedPreferences p = getSharedPreferences(DinlemeServisi.AYAR, MODE_PRIVATE);
+        if (!p.getBoolean("dinle", true)) return;
+        if (!mikrofonIzni()) {
+            if (izinSorulduMu) return;
+            izinSorulduMu = true;
+            String[] izinler = Build.VERSION.SDK_INT >= 33
+                    ? new String[]{Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS}
+                    : new String[]{Manifest.permission.RECORD_AUDIO};
+            requestPermissions(izinler, 4);
+            return;
+        }
+        if (!DinlemeServisi.calisiyor) startForegroundService(new Intent(this, DinlemeServisi.class));
+        if (!Settings.canDrawOverlays(this) && !p.getBoolean("ustte_soruldu", false)) {
+            p.edit().putBoolean("ustte_soruldu", true).apply();
+            Toast.makeText(this, "Arka plandan uygulama açabilmek için Sentinel'e izin verin.", Toast.LENGTH_LONG).show();
+            startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    Uri.parse("package:" + getPackageName())));
+        }
+    }
+
+    private void servise(String is) {
+        if (DinlemeServisi.calisiyor) startService(new Intent(this, DinlemeServisi.class).setAction(is));
+    }
+
+    // Arka plandan "kamerayla tara" denince
+    private void gelenKomut() {
+        String soz = getIntent().getStringExtra("komut");
+        if (soz == null) return;
+        getIntent().removeExtra("komut");
+        fotoCek(soz);
+    }
+
+    @Override
+    protected void onNewIntent(Intent i) {
+        super.onNewIntent(i);
+        setIntent(i);
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int istek, String[] izinler, int[] sonuc) {
+        super.onRequestPermissionsResult(istek, izinler, sonuc);
+        if (istek == 4 && mikrofonIzni()) dinlemeyiBaslat();
+    }
+
     private void sesDinle() {
         tts.stop();
+        servise(DinlemeServisi.BEKLET); // mikrofonu Google penceresine bırak
         Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "tr-TR");
@@ -139,6 +214,7 @@ public class MainActivity extends Activity {
             startActivityForResult(i, SES_ISTEGI);
         } catch (ActivityNotFoundException e) {
             Toast.makeText(this, "Telefonda ses tanıma bulunamadı (Google uygulaması gerekli).", Toast.LENGTH_LONG).show();
+            servise(DinlemeServisi.DEVAM);
             sesSonucu(null);
         }
     }
@@ -185,6 +261,7 @@ public class MainActivity extends Activity {
             return;
         }
         if (istek != SES_ISTEGI) return;
+        servise(DinlemeServisi.DEVAM);
         ArrayList<String> liste = veri == null ? null
                 : veri.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
         sesSonucu(sonuc == RESULT_OK && liste != null && !liste.isEmpty() ? liste.get(0) : null);
@@ -211,6 +288,8 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         web.onResume();
+        dinlemeyiBaslat();
+        gelenKomut();
     }
 
     @Override

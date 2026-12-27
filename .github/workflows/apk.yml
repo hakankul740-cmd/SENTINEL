@@ -23,6 +23,13 @@ jobs:
       - run: |
           mkdir -p ~/.android
           test -f ~/.android/debug.keystore || keytool -genkeypair -keystore ~/.android/debug.keystore -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+      # İnternetsiz Türkçe ses tanıma modeli
+      - run: |
+          curl -fsSL -o model.zip https://alphacephei.com/vosk/models/vosk-model-small-tr-0.3.zip
+          unzip -q model.zip
+          mkdir -p android/app/src/main/assets
+          mv vosk-model-small-tr-0.3 android/app/src/main/assets/model-tr
+          sha256sum model.zip | cut -c1-32 > android/app/src/main/assets/model-tr/uuid
       - run: gradle -p android assembleDebug
       - uses: actions/upload-artifact@v4
         with:

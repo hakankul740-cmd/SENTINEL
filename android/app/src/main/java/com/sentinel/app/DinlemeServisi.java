@@ -1,0 +1,319 @@
+package com.sentinel.app;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.Service;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.ServiceInfo;
+import android.os.Build;
+import android.os.Handler;
+import android.os.IBinder;
+import android.os.Looper;
+import android.provider.Settings;
+import android.speech.tts.TextToSpeech;
+import android.speech.tts.UtteranceProgressListener;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+import org.vosk.Model;
+import org.vosk.Recognizer;
+import org.vosk.android.RecognitionListener;
+import org.vosk.android.SpeechService;
+import org.vosk.android.StorageService;
+
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.util.Locale;
+import java.util.Scanner;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/** Arka planda uyandırma kelimesini bekler. Ses tanıma telefonda, internetsiz yapılır. */
+public class DinlemeServisi extends Service implements RecognitionListener {
+    static final String DURDUR = "durdur";
+    static final String BEKLET = "beklet";
+    static final String DEVAM = "devam";
+    static final String AYAR = "sentinel";
+    private static final int BILDIRIM = 1;
+    private static final Pattern UYANDIRMA = Pattern.compile(
+            "\\b(nöbetçi|sentinel|sentinal|sen tinel|sen dinle)\\b");
+
+    static volatile boolean calisiyor;
+
+    private final Handler ana = new Handler(Looper.getMainLooper());
+    private Model model;
+    private SpeechService dinleyici;
+    private TextToSpeech tts;
+    private Komutlar komutlar;
+    private long komutSuresi; // bu ana kadar söylenen söz komut sayılır
+    private boolean bekletildi;
+    private boolean konusuyor;
+    private boolean bitti;
+
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        calisiyor = true;
+        komutlar = new Komutlar(this);
+        tts = new TextToSpeech(this, d -> {
+            if (d != TextToSpeech.SUCCESS) return;
+            tts.setLanguage(new Locale("tr", "TR"));
+            tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
+                @Override
+                public void onStart(String id) {
+                }
+
+                @Override
+                public void onDone(String id) {
+                    ana.post(() -> konusmaBitti());
+                }
+
+                @Override
+                public void onError(String id) {
+                    ana.post(() -> konusmaBitti());
+                }
+            });
+        });
+    }
+
+    @Override
+    public int onStartCommand(Intent i, int flags, int id) {
+        String is = i == null ? null : i.getAction();
+        if (DURDUR.equals(is)) {
+            getSharedPreferences(AYAR, MODE_PRIVATE).edit().putBoolean("dinle", false).apply();
+            stopSelf();
+            return START_NOT_STICKY;
+        }
+        if (BEKLET.equals(is) || DEVAM.equals(is)) {
+            bekletildi = BEKLET.equals(is);
+            duraklat();
+            return START_NOT_STICKY;
+        }
+        bildirimGoster("Hazırlanıyor...");
+        if (model == null) {
+            StorageService.unpack(this, "model-tr", "model",
+                    m -> {
+                        if (bitti) return;
+                        model = m;
+                        dinlemeyeBasla();
+                    },
+                    e -> bildirimGoster("Ses modeli açılamadı: " + e.getMessage()));
+        }
+        return START_NOT_STICKY;
+    }
+
+    private void dinlemeyeBasla() {
+        try {
+            dinleyici = new SpeechService(new Recognizer(model, 16000f), 16000f);
+            dinleyici.startListening(this);
+            duraklat();
+            bildirimGoster("\"Nöbetçi\" deyin, dinliyorum.");
+        } catch (Exception e) {
+            bildirimGoster("Mikrofon açılamadı: " + e.getMessage());
+        }
+    }
+
+    private void duraklat() {
+        if (dinleyici != null) dinleyici.setPause(bekletildi || konusuyor);
+    }
+
+    private void bildirimGoster(String metin) {
+        NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+        nm.createNotificationChannel(new NotificationChannel("dinleme", "Arka plan dinleme",
+                NotificationManager.IMPORTANCE_LOW));
+        PendingIntent ac = PendingIntent.getActivity(this, 0,
+                new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
+        PendingIntent dur = PendingIntent.getService(this, 1,
+                new Intent(this, DinlemeServisi.class).setAction(DURDUR), PendingIntent.FLAG_IMMUTABLE);
+        Notification n = new Notification.Builder(this, "dinleme")
+                .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+                .setContentTitle("Sentinel")
+                .setContentText(metin)
+                .setContentIntent(ac)
+                .setOngoing(true)
+                .addAction(new Notification.Action.Builder(null, "Durdur", dur).build())
+                .build();
+        if (Build.VERSION.SDK_INT >= 30) {
+            startForeground(BILDIRIM, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
+        } else {
+            startForeground(BILDIRIM, n);
+        }
+    }
+
+    @Override
+    public void onResult(String json) {
+        if (bitti || bekletildi || konusuyor) return;
+        String soz;
+        try {
+            soz = new JSONObject(json).optString("text").trim();
+        } catch (Exception e) {
+            return;
+        }
+        if (soz.isEmpty()) return;
+        Matcher m = UYANDIRMA.matcher(soz);
+        if (m.find()) {
+            String komut = soz.substring(m.end()).trim();
+            if (komut.isEmpty()) {
+                komutSuresi = System.currentTimeMillis() + 10000;
+                soyle("Efendim?");
+            } else {
+                isle(komut);
+            }
+        } else if (System.currentTimeMillis() < komutSuresi) {
+            isle(soz);
+        }
+    }
+
+    private void isle(String soz) {
+        komutSuresi = 0;
+        String sonuc = komutlar.calistir(soz);
+        if (sonuc == null) {
+            geminiyeSor(soz);
+        } else {
+            sonucuUygula(sonuc, soz);
+        }
+    }
+
+    private void sonucuUygula(String sonuc, String soz) {
+        if (Komutlar.KAMERA.equals(sonuc)) {
+            startActivity(new Intent(this, MainActivity.class)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                    .putExtra("komut", soz));
+        } else if (!sonuc.equals("-")) {
+            soyle(sonuc);
+        } else if (!Settings.canDrawOverlays(this)) {
+            soyle("Arka plandan uygulama açmak için diğer uygulamaların üzerinde gösterme iznini verin.");
+        }
+    }
+
+    private void soyle(String metin) {
+        konusuyor = true;
+        duraklat();
+        if (tts.speak(metin, TextToSpeech.QUEUE_FLUSH, null, "cevap") != TextToSpeech.SUCCESS) konusmaBitti();
+    }
+
+    private void konusmaBitti() {
+        konusuyor = false;
+        if (komutSuresi > 0) komutSuresi = System.currentTimeMillis() + 10000;
+        duraklat();
+    }
+
+    private void geminiyeSor(String soz) {
+        SharedPreferences p = getSharedPreferences(AYAR, MODE_PRIVATE);
+        String key = p.getString("key", "");
+        if (key.isEmpty()) {
+            soyle("Önce ayarlardan Gemini anahtarını kaydedin.");
+            return;
+        }
+        String[] modeller = {p.getString("model", "gemini-helium"), "gemini-3.8-flash", "gemini-3.5-flash-lite"};
+        new Thread(() -> {
+            String cevap = null;
+            for (String ad : modeller) {
+                cevap = istek(ad, key, soz);
+                if (cevap != null) break;
+            }
+            final String c = cevap;
+            ana.post(() -> {
+                if (bitti) return;
+                if (c == null) {
+                    soyle("Gemini'ye bağlanamadım.");
+                } else if (c.regionMatches(true, 0, "KOMUT:", 0, 6)) {
+                    String komut = c.substring(6).split("\n")[0].trim();
+                    String sonuc = komutlar.calistir(komut);
+                    if (sonuc == null) soyle("Bunu henüz yapamıyorum.");
+                    else sonucuUygula(sonuc, komut);
+                } else {
+                    soyle(c);
+                }
+            });
+        }).start();
+    }
+
+    private String istek(String ad, String key, String soz) {
+        HttpURLConnection h = null;
+        try {
+            String talimat = "Sen Sentinel adlı sesli asistansın. Türkçe, kısa ve doğal konuş, markdown kullanma. "
+                    + "Söz ses tanımadan geliyor, küçük hatalar olabilir. Kullanıcı telefonda bir işlem isterse "
+                    + "yalnızca tek satır 'KOMUT: ...' yaz. Kalıplar: 'youtube aç', 'feneri aç', 'feneri kapat', "
+                    + "'7:30 alarm kur', '5 dakikalık zamanlayıcı kur', 'sesi aç', 'sesi yüzde 50 yap', "
+                    + "'parlaklığı yüzde 30 yap', 'tarkan çal', 'müziği durdur', 'sonraki şarkı', 'pil kaç', "
+                    + "'ahmet ara', 'ahmet mesaj yaz: geliyorum', 'ana ekrana dön'.";
+            JSONObject govde = new JSONObject()
+                    .put("systemInstruction", parca(talimat))
+                    .put("contents", new JSONArray().put(parca(soz).put("role", "user")));
+            h = (HttpURLConnection) new URL("https://generativelanguage.googleapis.com/v1beta/models/"
+                    + ad + ":generateContent").openConnection();
+            h.setConnectTimeout(15000);
+            h.setReadTimeout(30000);
+            h.setRequestMethod("POST");
+            h.setRequestProperty("Content-Type", "application/json");
+            h.setRequestProperty("x-goog-api-key", key);
+            h.setDoOutput(true);
+            try (OutputStream o = h.getOutputStream()) {
+                o.write(govde.toString().getBytes(StandardCharsets.UTF_8));
+            }
+            if (h.getResponseCode() != 200) return null;
+            String yanit;
+            try (InputStream in = h.getInputStream()) {
+                yanit = new Scanner(in, "UTF-8").useDelimiter("\\A").next();
+            }
+            JSONArray parcalar = new JSONObject(yanit).getJSONArray("candidates").getJSONObject(0)
+                    .getJSONObject("content").getJSONArray("parts");
+            StringBuilder b = new StringBuilder();
+            for (int i = 0; i < parcalar.length(); i++) {
+                JSONObject x = parcalar.getJSONObject(i);
+                if (!x.optBoolean("thought")) b.append(x.optString("text"));
+            }
+            return b.length() == 0 ? null : b.toString().trim();
+        } catch (Exception e) {
+            return null;
+        } finally {
+            if (h != null) h.disconnect();
+        }
+    }
+
+    private static JSONObject parca(String metin) throws Exception {
+        return new JSONObject().put("parts", new JSONArray().put(new JSONObject().put("text", metin)));
+    }
+
+    @Override
+    public void onPartialResult(String json) {
+    }
+
+    @Override
+    public void onFinalResult(String json) {
+    }
+
+    @Override
+    public void onError(Exception e) {
+        bildirimGoster("Dinleme durdu: " + e.getMessage());
+    }
+
+    @Override
+    public void onTimeout() {
+    }
+
+    @Override
+    public IBinder onBind(Intent i) {
+        return null;
+    }
+
+    @Override
+    public void onDestroy() {
+        bitti = true;
+        calisiyor = false;
+        if (dinleyici != null) {
+            dinleyici.stop();
+            dinleyici.shutdown();
+        }
+        tts.shutdown();
+        super.onDestroy();
+    }
+}

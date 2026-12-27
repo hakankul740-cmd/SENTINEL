@@ -192,8 +192,10 @@ final class Komutlar {
         boolean yaz = mesaj.matches();
         if (!yaz && !ara.matches()) return null;
         if (c.checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
-            ((Activity) c).runOnUiThread(() -> ((Activity) c)
-                    .requestPermissions(new String[]{Manifest.permission.READ_CONTACTS}, 3));
+            if (c instanceof Activity) {
+                ((Activity) c).runOnUiThread(() -> ((Activity) c)
+                        .requestPermissions(new String[]{Manifest.permission.READ_CONTACTS}, 3));
+            }
             return "Rehber izni verin, sonra tekrar söyleyin.";
         }
         String hedef = (yaz ? mesaj.group(1) : ara.group(1)).replace(" ", "");

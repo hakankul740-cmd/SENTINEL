@@ -30,6 +30,15 @@
     speechSynthesis.speak(u);
   }
 
+  // Arka plan dinlemenin Gemini'ye sorabilmesi için anahtarı uygulamaya aktar
+  function aktar() {
+    var a = ayar();
+    AndroidSes.ayarla((a.geminiKey || '').replace(/[^A-Za-z0-9._-]/g, ''), a.geminiModel || 'gemini-helium');
+  }
+  aktar();
+  document.addEventListener('click', function () { setTimeout(aktar, 100); }, true);
+  setInterval(aktar, 3000);
+
   // Telefon komutları önce denenir, komut değilse Gemini'ye gider
   var gemini = window.sendCmd;
   if (gemini) window.sendCmd = function () {
