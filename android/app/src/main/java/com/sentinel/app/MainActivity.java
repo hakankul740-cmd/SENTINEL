@@ -8,6 +8,11 @@ import android.content.ClipData;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.database.Cursor;
+import android.net.VpnService;
+import android.os.Environment;
+import android.os.PowerManager;
+import android.provider.OpenableColumns;
 import android.os.Build;
 import android.provider.Settings;
 import android.graphics.Bitmap;
@@ -30,12 +35,15 @@ import android.webkit.WebViewClient;
 import androidx.core.content.FileProvider;
 import androidx.webkit.WebViewAssetLoader;
 
+import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.Locale;
 import java.util.Scanner;
@@ -44,6 +52,8 @@ public class MainActivity extends Activity {
     private static final String HOST = "appassets.androidplatform.net";
     private static final int SES_ISTEGI = 1;
     private static final int FOTO_ISTEGI = 2;
+    private static final int DUVAR_ISTEGI = 5;
+    private static final int DOSYA_ISTEGI = 6;
     private TextToSpeech tts;
     private boolean ttsHazir;
     private String fotoSorusu = "";
@@ -113,8 +123,88 @@ public class MainActivity extends Activity {
 
             @JavascriptInterface
             public void ayarla(String key, String model) {
-                getSharedPreferences(DinlemeServisi.AYAR, MODE_PRIVATE).edit()
-                        .putString("key", key).putString("model", model).apply();
+                getSharedPreferences(DinlemeServisi.AYAR, MODE_PRIVATE).edit().putString("model", model).apply();
+                Kasa.sakla(MainActivity.this, "key", key);
+            }
+
+            @JavascriptInterface
+            public String guvenlikTara() {
+                try {
+                    return Guvenlik.tara(MainActivity.this).toString();
+                } catch (JSONException e) {
+                    return "{\"puan\":0,\"bulgular\":[]}";
+                }
+            }
+
+            @JavascriptInterface
+            public String uygulamalar() {
+                try {
+                    return Guvenlik.uygulamalar(MainActivity.this).toString();
+                } catch (JSONException e) {
+                    return "[]";
+                }
+            }
+
+            @JavascriptInterface
+            public void duvarEngelle(String paket, boolean engel) {
+                runOnUiThread(() -> {
+                    GuvenlikDuvari.engelle(MainActivity.this, paket, engel);
+                    Intent izin = VpnService.prepare(MainActivity.this);
+                    if (izin != null) startActivityForResult(izin, DUVAR_ISTEGI);
+                    else GuvenlikDuvari.yenile(MainActivity.this);
+                });
+            }
+
+            @JavascriptInterface
+            public void dosyaSec() {
+                runOnUiThread(() -> {
+                    try {
+                        startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                                .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), DOSYA_ISTEGI);
+                    } catch (ActivityNotFoundException ignored) {
+                    }
+                });
+            }
+
+            @JavascriptInterface
+            public boolean korumaAcik() {
+                return Guvenlik.korumaAcik(MainActivity.this);
+            }
+
+            @JavascriptInterface
+            public void korumaAc() {
+                runOnUiThread(() -> {
+                    if (Build.VERSION.SDK_INT < 30) {
+                        Toast.makeText(MainActivity.this, "Bu özellik Android 11 ve üstünde çalışır.",
+                                Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    getSharedPreferences(DinlemeServisi.AYAR, MODE_PRIVATE).edit()
+                            .putBoolean("indirme_koruma", true)
+                            .putLong("indirme_zaman", System.currentTimeMillis()).apply();
+                    if (!Environment.isExternalStorageManager()) {
+                        startActivity(new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                                Uri.parse("package:" + getPackageName())));
+                    }
+                });
+            }
+
+            @JavascriptInterface
+            public void vtAnahtar(String key) {
+                Kasa.sakla(MainActivity.this, "vt", key);
+            }
+
+            @JavascriptInterface
+            public void pilMuafiyeti() {
+                runOnUiThread(() -> {
+                    PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+                    if (pm.isIgnoringBatteryOptimizations(getPackageName())) {
+                        Toast.makeText(MainActivity.this, "Pil kısıtlaması zaten kapalı.", Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    startActivity(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                            Uri.parse("package:" + getPackageName())));
+                });
             }
 
             @JavascriptInterface
@@ -247,6 +337,11 @@ public class MainActivity extends Activity {
             sesDinle();
             return;
         }
+        if (Guvenlik.SAYFA.equals(getIntent().getAction())) {
+            getIntent().setAction(Intent.ACTION_MAIN);
+            web.loadUrl("https://" + HOST + "/assets/guvenlik.html");
+            return;
+        }
         String soz = getIntent().getStringExtra("komut");
         if (soz == null) return;
         getIntent().removeExtra("komut");
@@ -321,11 +416,45 @@ public class MainActivity extends Activity {
             if (sonuc == RESULT_OK) fotoGonder();
             return;
         }
+        if (istek == DUVAR_ISTEGI) {
+            if (sonuc == RESULT_OK) GuvenlikDuvari.yenile(this);
+            else Toast.makeText(this, "VPN izni verilmeden güvenlik duvarı çalışmaz.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (istek == DOSYA_ISTEGI) {
+            if (sonuc == RESULT_OK && veri != null && veri.getData() != null) dosyaIncele(veri.getData());
+            return;
+        }
         if (istek != SES_ISTEGI) return;
         servise(DinlemeServisi.DEVAM);
         ArrayList<String> liste = veri == null ? null
                 : veri.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
         sesSonucu(sonuc == RESULT_OK && liste != null && !liste.isEmpty() ? liste.get(0) : null);
+    }
+
+    private void dosyaIncele(Uri uri) {
+        new Thread(() -> {
+            String ad = "Seçilen dosya";
+            try (Cursor k = getContentResolver().query(uri, new String[]{OpenableColumns.DISPLAY_NAME},
+                    null, null, null)) {
+                if (k != null && k.moveToFirst() && k.getString(0) != null) ad = k.getString(0);
+            }
+            File kopya = new File(getCacheDir(), "kontrol.apk");
+            JSONObject r;
+            try (InputStream in = getContentResolver().openInputStream(uri);
+                 OutputStream out = new FileOutputStream(kopya)) {
+                byte[] tampon = new byte[65536];
+                for (int n; (n = in.read(tampon)) > 0; ) out.write(tampon, 0, n);
+                out.close();
+                r = Guvenlik.dosya(this, kopya, ad);
+            } catch (IOException e) {
+                return;
+            } finally {
+                kopya.delete();
+            }
+            String js = "window.__dosya && window.__dosya(" + r + ");";
+            runOnUiThread(() -> web.evaluateJavascript(js, null));
+        }).start();
     }
 
     private void sesSonucu(String metin) {

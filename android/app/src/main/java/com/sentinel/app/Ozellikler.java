@@ -44,7 +44,7 @@ final class Ozellikler {
     static boolean hassas(String s) {
         return s.matches(".+ (ara|telefon et)|.*\\b(mesaj|sms)\\b.*|.*numarası.*|notlarım|notları.*"
                 + "|neleri hatırlıyorsun|neyi hatırlıyorsun|ekranı (oku|özetle)|ekranda .*|.*taslağı.*|cevap öner"
-                + "|yaz .*|.* (bas|tıkla|dokun)|(evet|onayla|tamam)( .*)?");
+                + "|güvenlik duvarını kapat|yaz .*|.* (bas|tıkla|dokun)|(evet|onayla|tamam)( .*)?");
     }
 
     /** Kart, IBAN ve tek kullanımlık kodları gizler. */
@@ -73,6 +73,8 @@ final class Ozellikler {
         if (s.matches("(rahatsız etme|sessiz mod).* (aç|kapat)")) return rahatsizEtme(c, s.endsWith("aç"));
         if (s.matches("ekranı özetle|ekranda ne anlatıyor")) return OZET + "ozet";
         if (s.matches(".*(yanıt|cevap) (taslağı.*|öner|hazırla|yaz)")) return OZET + "taslak";
+        String guvenlik = Guvenlik.komut(c, s);
+        if (guvenlik != null) return guvenlik;
         String fiyat = fiyatKomutu(c, soz, s);
         if (fiyat != null) return fiyat;
         return rutin(k, c, soz, s);
@@ -280,7 +282,7 @@ final class Ozellikler {
         ErisimServisi e = ErisimServisi.ornek;
         if (e == null) return "Önce erişilebilirlik iznini açın.";
         if (bankaMi(e.paket())) return "Banka ve ödeme uygulamalarında ekranı okumuyorum.";
-        String key = ayar(c).getString("key", "");
+        String key = Kasa.al(c, "key");
         if (key.isEmpty()) return "Önce ayarlardan Gemini anahtarını kaydedin.";
         String ekran = maskele(e.oku());
         String talimat = (tur.equals("taslak")

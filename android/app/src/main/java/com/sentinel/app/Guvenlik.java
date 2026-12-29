@@ -1,0 +1,248 @@
+package com.sentinel.app;
+
+import android.Manifest;
+import android.app.KeyguardManager;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
+import android.content.pm.ServiceInfo;
+import android.net.VpnService;
+import android.os.Build;
+import android.os.Environment;
+import android.provider.Settings;
+
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.security.MessageDigest;
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Locale;
+import java.util.Scanner;
+
+/** Uygulama izin denetimi, telefon ayar kontrolü ve dosya kontrolü. Tam bir antivirüs değildir. */
+final class Guvenlik {
+    static final String SAYFA = "com.sentinel.app.GUVENLIK";
+
+    private Guvenlik() {
+    }
+
+    private static SharedPreferences ayar(Context c) {
+        return c.getSharedPreferences(DinlemeServisi.AYAR, Context.MODE_PRIVATE);
+    }
+
+    static String komut(Context c, String s) {
+        if (s.matches("(güvenlik|virüs) taraması( yap| başlat)?|telefonu tara|virüs tara(ması)?")) return ozet(c);
+        if (s.matches("güvenlik (sayfasını|merkezini|bölümünü) (aç|göster)")) {
+            c.startActivity(new Intent(c, MainActivity.class).setAction(SAYFA)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP));
+            return "-";
+        }
+        if (s.matches("güvenlik duvarını (aç|başlat)")) {
+            if (GuvenlikDuvari.engelliler(c).isEmpty() || VpnService.prepare(c) != null) {
+                return "Güvenlik sayfasından engellenecek uygulamayı seçin.";
+            }
+            GuvenlikDuvari.yenile(c);
+            return "Güvenlik duvarı açıldı.";
+        }
+        return null;
+    }
+
+    private static String ozet(Context c) {
+        try {
+            JSONObject r = tara(c);
+            JSONArray b = r.getJSONArray("bulgular");
+            StringBuilder s = new StringBuilder("Güvenlik puanınız " + r.getInt("puan") + ". ");
+            int sayi = 0;
+            for (int i = 0; i < b.length(); i++) {
+                JSONObject o = b.getJSONObject(i);
+                if (o.getString("seviye").equals("iyi")) continue;
+                if (sayi++ < 4) s.append(o.getString("ad")).append(": ").append(o.getString("aciklama")).append(". ");
+            }
+            return sayi == 0 ? s + "Dikkat edilecek bir şey bulmadım."
+                    : s + "Toplam " + sayi + " konu var. Ayrıntılar güvenlik sayfasında.";
+        } catch (JSONException e) {
+            return "Tarama yapılamadı.";
+        }
+    }
+
+    private static JSONObject bulgu(String seviye, String ad, String aciklama) throws JSONException {
+        return new JSONObject().put("seviye", seviye).put("ad", ad).put("aciklama", aciklama);
+    }
+
+    private static List<String> izinRiskleri(String[] izinler) {
+        List<String> istenen = izinler == null ? new ArrayList<>() : Arrays.asList(izinler);
+        List<String> r = new ArrayList<>();
+        if (istenen.contains(Manifest.permission.READ_SMS) && istenen.contains(Manifest.permission.INTERNET)) {
+            r.add("SMS okuyabiliyor ve internete çıkıyor");
+        }
+        if (istenen.contains(Manifest.permission.RECORD_AUDIO)
+                && istenen.contains("android.permission.ACCESS_BACKGROUND_LOCATION")) {
+            r.add("ses kaydı ve arka planda konum istiyor");
+        }
+        return r;
+    }
+
+    static JSONObject tara(Context c) throws JSONException {
+        List<JSONObject> yuksek = new ArrayList<>(), dikkat = new ArrayList<>(), iyi = new ArrayList<>();
+        PackageManager pm = c.getPackageManager();
+        String erisim = Settings.Secure.getString(c.getContentResolver(),
+                Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+        for (PackageInfo p : pm.getInstalledPackages(PackageManager.GET_PERMISSIONS | PackageManager.GET_SERVICES)) {
+            ApplicationInfo a = p.applicationInfo;
+            if (a == null || (a.flags & ApplicationInfo.FLAG_SYSTEM) != 0
+                    || p.packageName.equals(c.getPackageName())) continue;
+            String ad = a.loadLabel(pm).toString();
+            List<String> riskler = izinRiskleri(p.requestedPermissions);
+            if (p.services != null) {
+                for (ServiceInfo s : p.services) {
+                    if (Manifest.permission.BIND_ACCESSIBILITY_SERVICE.equals(s.permission)
+                            && erisim != null && erisim.contains(p.packageName + "/")) {
+                        riskler.add("erişilebilirlik izni açık, ekranı okuyabilir");
+                        break;
+                    }
+                }
+            }
+            if (!riskler.isEmpty()) yuksek.add(bulgu("yuksek", ad, String.join(", ", riskler)));
+            String yukleyen = null;
+            try {
+                yukleyen = Build.VERSION.SDK_INT >= 30
+                        ? pm.getInstallSourceInfo(p.packageName).getInstallingPackageName()
+                        : pm.getInstallerPackageName(p.packageName);
+            } catch (Exception ignored) {
+            }
+            if (yukleyen == null || !yukleyen.matches("com\\.android\\.vending|com\\.sec\\.android\\.app\\.samsungapps|com\\.huawei\\.appmarket|com\\.xiaomi\\.mipicks")) {
+                dikkat.add(bulgu("dikkat", ad, "mağaza dışından yüklenmiş"));
+            }
+        }
+        boolean kilit = ((KeyguardManager) c.getSystemService(Context.KEYGUARD_SERVICE)).isDeviceSecure();
+        (kilit ? iyi : yuksek).add(bulgu(kilit ? "iyi" : "yuksek", "Ekran kilidi", kilit ? "açık" : "kapalı, açın"));
+        boolean adb = Settings.Global.getInt(c.getContentResolver(), Settings.Global.ADB_ENABLED, 0) == 1;
+        (adb ? dikkat : iyi).add(bulgu(adb ? "dikkat" : "iyi", "USB hata ayıklama", adb ? "açık, kapatmanız önerilir" : "kapalı"));
+        boolean eski = false;
+        try {
+            long yama = new SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).parse(Build.VERSION.SECURITY_PATCH).getTime();
+            eski = System.currentTimeMillis() - yama > 183L * 24 * 60 * 60 * 1000;
+        } catch (Exception ignored) {
+        }
+        (eski ? dikkat : iyi).add(bulgu(eski ? "dikkat" : "iyi", "Güvenlik yaması",
+                Build.VERSION.SECURITY_PATCH + (eski ? ", telefonu güncelleyin" : "")));
+        JSONArray hepsi = new JSONArray();
+        for (JSONObject o : yuksek) hepsi.put(o);
+        for (JSONObject o : dikkat) hepsi.put(o);
+        for (JSONObject o : iyi) hepsi.put(o);
+        int puan = Math.max(10, 100 - 12 * yuksek.size() - 4 * dikkat.size());
+        return new JSONObject().put("puan", puan).put("bulgular", hepsi);
+    }
+
+    /** İnternet erişimi isteyen, ana ekranda görünen uygulamalar. */
+    static JSONArray uygulamalar(Context c) throws JSONException {
+        PackageManager pm = c.getPackageManager();
+        java.util.Set<String> engelli = GuvenlikDuvari.engelliler(c);
+        java.util.TreeMap<String, JSONObject> sirali = new java.util.TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+        for (android.content.pm.ResolveInfo r : pm.queryIntentActivities(
+                new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)) {
+            String paket = r.activityInfo.packageName;
+            if (paket.equals(c.getPackageName())) continue;
+            String ad = r.loadLabel(pm).toString();
+            sirali.put(ad + " " + paket, new JSONObject().put("paket", paket).put("ad", ad)
+                    .put("engelli", engelli.contains(paket)));
+        }
+        return new JSONArray(sirali.values());
+    }
+
+    /** Dosyanın parmak izini ve APK ise izinlerini inceler. Ağ kullanır. */
+    static JSONObject dosya(Context c, File f, String ad) {
+        JSONObject r = new JSONObject();
+        try {
+            MessageDigest m = MessageDigest.getInstance("SHA-256");
+            try (InputStream in = new FileInputStream(f)) {
+                byte[] tampon = new byte[65536];
+                for (int n; (n = in.read(tampon)) > 0; ) m.update(tampon, 0, n);
+            }
+            StringBuilder ozet = new StringBuilder();
+            for (byte b : m.digest()) ozet.append(String.format("%02x", b));
+            String seviye = "bilinmiyor";
+            StringBuilder b = new StringBuilder();
+            PackageInfo p = c.getPackageManager().getPackageArchiveInfo(f.getPath(), PackageManager.GET_PERMISSIONS);
+            if (p != null) {
+                List<String> riskler = izinRiskleri(p.requestedPermissions);
+                b.append("Paket: ").append(p.packageName).append(". ");
+                b.append(p.requestedPermissions == null ? 0 : p.requestedPermissions.length).append(" izin istiyor. ");
+                if (!riskler.isEmpty()) {
+                    seviye = "yuksek";
+                    b.append("Riskli: ").append(String.join(", ", riskler)).append(". ");
+                }
+            }
+            String key = Kasa.al(c, "vt");
+            if (key.isEmpty()) {
+                b.append("Virüs veritabanı sorgusu için VirusTotal anahtarı girilmemiş.");
+            } else {
+                HttpURLConnection h = (HttpURLConnection) new URL(
+                        "https://www.virustotal.com/api/v3/files/" + ozet).openConnection();
+                h.setConnectTimeout(8000);
+                h.setReadTimeout(10000);
+                h.setRequestProperty("x-apikey", key);
+                int kod = h.getResponseCode();
+                if (kod == 200) {
+                    try (InputStream in = h.getInputStream()) {
+                        JSONObject s = new JSONObject(new Scanner(in, "UTF-8").useDelimiter("\\A").next())
+                                .getJSONObject("data").getJSONObject("attributes").getJSONObject("last_analysis_stats");
+                        int kotu = s.optInt("malicious");
+                        if (kotu > 0) seviye = "yuksek";
+                        else if (!seviye.equals("yuksek")) seviye = "iyi";
+                        b.append(kotu > 0 ? "VirusTotal'da " + kotu + " motor zararlı dedi. Açmayın."
+                                : "VirusTotal'da zararlı bulgu yok.");
+                    }
+                } else {
+                    b.append(kod == 404 ? "VirusTotal bu dosyayı tanımıyor; güvenli olduğu anlamına gelmez."
+                            : "VirusTotal sorgusu başarısız, kod " + kod + ".");
+                }
+                h.disconnect();
+            }
+            r.put("ad", ad).put("seviye", seviye).put("aciklama", b.toString()).put("sha256", ozet.toString());
+        } catch (Exception e) {
+            try {
+                r.put("ad", ad).put("seviye", "bilinmiyor").put("aciklama", "Dosya incelenemedi.");
+            } catch (JSONException ignored) {
+            }
+        }
+        return r;
+    }
+
+    static boolean korumaAcik(Context c) {
+        return Build.VERSION.SDK_INT >= 30 && Environment.isExternalStorageManager()
+                && ayar(c).getBoolean("indirme_koruma", false);
+    }
+
+    /** Son kontrolden beri İndirilenler'e gelen dosyaları inceler. Arka plan iş parçacığında çağrılır. */
+    static String indirilenler(Context c) {
+        if (!korumaAcik(c)) return null;
+        long once = ayar(c).getLong("indirme_zaman", System.currentTimeMillis());
+        ayar(c).edit().putLong("indirme_zaman", System.currentTimeMillis()).apply();
+        File[] dosyalar = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS).listFiles();
+        if (dosyalar == null) return null;
+        StringBuilder b = new StringBuilder();
+        for (File f : dosyalar) {
+            if (!f.isFile() || f.lastModified() <= once
+                    || !f.getName().toLowerCase(Locale.ROOT).matches(".*\\.(apk|apks|xapk|zip|pdf|exe|sh)")) continue;
+            JSONObject r = dosya(c, f, f.getName());
+            if ("yuksek".equals(r.optString("seviye"))) {
+                b.append("Dikkat, indirilen ").append(f.getName()).append(" dosyası riskli. ")
+                        .append(r.optString("aciklama")).append(' ');
+            }
+        }
+        return b.length() == 0 ? null : b.toString();
+    }
+}

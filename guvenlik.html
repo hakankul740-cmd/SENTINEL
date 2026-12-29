@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sentinel Güvenlik</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#030812;color:#eaf8ff;font-family:sans-serif;padding:14px}
+header{display:flex;align-items:center;gap:12px;font-size:21px;font-weight:800;margin-bottom:14px}
+header a{color:#eaf8ff;text-decoration:none;font-size:30px;padding:0 8px}
+em{font-style:normal;color:#35e6ff}
+#puan{width:130px;height:130px;margin:8px auto;border-radius:50%;border:9px solid #1b2c45;display:flex;align-items:center;justify-content:center;font-size:44px;font-weight:700}
+#durum{text-align:center;margin-bottom:12px}
+button{width:100%;border:0;border-radius:30px;padding:14px;margin-top:8px;font-size:16px;font-weight:700;color:#fff;background:linear-gradient(90deg,#1666e8,#14b8d8)}
+section{border:1px solid #1f5f9f;background:#081426;border-radius:16px;padding:14px;margin-top:14px}
+h3{font-size:13px;letter-spacing:2px;color:#35e6ff;margin-bottom:6px}
+small{display:block;color:#8fb3cc;font-size:13px;line-height:1.4}
+.s{display:flex;align-items:center;gap:10px;padding:10px 0;border-top:1px solid #17304f}
+.s div{flex:1;min-width:0;overflow-wrap:anywhere}
+.n{width:12px;height:12px;border-radius:50%;background:#8fb3cc;flex:none}
+.yuksek{background:#ff5d6c}.dikkat{background:#ffb23e}.iyi{background:#35f2a5}
+input[type=checkbox]{width:26px;height:26px;accent-color:#ff5d6c}
+input[type=password]{width:100%;margin-top:8px;padding:12px;border-radius:10px;border:1px solid #1f5f9f;background:#030812;color:#fff}
+</style>
+</head>
+<body>
+<header><a href="index.html">‹</a><div>SENTINEL <em>GÜVENLİK</em></div></header>
+<div id="puan">–</div>
+<div id="durum">Henüz tarama yapılmadı</div>
+<button id="tara">🛡 Şimdi Tara</button>
+<section><h3>TARAMA SONUCU</h3><div id="sonuc"></div></section>
+<section><h3>GÜVENLİK DUVARI</h3><small>İşaretlediğiniz uygulama internete çıkamaz. Açıkken başka VPN kullanılamaz.</small><div id="liste"></div></section>
+<section><h3>DOSYA KONTROLÜ</h3>
+<button id="sec">📄 Dosya Seç ve Kontrol Et</button><div id="dosya"></div>
+<button id="koru">İndirilenler korumasını aç</button><small id="koruDurum"></small>
+<input type="password" id="vt" placeholder="VirusTotal API anahtarı (isteğe bağlı)">
+<button id="vtKaydet">Anahtarı kaydet</button></section>
+<section><h3>ARKA PLAN</h3><button id="pil">Pil kısıtlamasını kaldır</button></section>
+<script>
+var S = window.AndroidSes;
+function el(i) { return document.getElementById(i); }
+function satir(ad, aciklama, seviye) {
+  var s = document.createElement('div'); s.className = 's';
+  if (seviye) { var n = document.createElement('i'); n.className = 'n ' + seviye; s.appendChild(n); }
+  var d = document.createElement('div'); d.textContent = ad;
+  var k = document.createElement('small'); k.textContent = aciklama; d.appendChild(k);
+  s.appendChild(d); return s;
+}
+function tara() {
+  if (!S) { el('durum').textContent = 'Güvenlik özellikleri yalnızca uygulamada çalışır.'; return; }
+  el('durum').textContent = 'Taranıyor...';
+  setTimeout(function () {
+    var r = JSON.parse(S.guvenlikTara()), sorun = 0;
+    el('puan').textContent = r.puan;
+    el('puan').style.borderColor = r.puan >= 85 ? '#35f2a5' : r.puan >= 60 ? '#ffb23e' : '#ff5d6c';
+    el('sonuc').textContent = '';
+    r.bulgular.forEach(function (b) {
+      if (b.seviye !== 'iyi') sorun++;
+      el('sonuc').appendChild(satir(b.ad, b.aciklama, b.seviye));
+    });
+    el('durum').textContent = sorun ? sorun + ' konu dikkatinizi bekliyor' : 'Dikkat edilecek bir şey yok';
+  }, 50);
+}
+function liste() {
+  el('liste').textContent = '';
+  JSON.parse(S.uygulamalar()).forEach(function (u) {
+    var s = satir(u.ad, u.engelli ? 'İnternet engelli' : 'İnternet açık');
+    var k = document.createElement('input'); k.type = 'checkbox'; k.checked = u.engelli;
+    k.onchange = function () {
+      s.querySelector('small').textContent = k.checked ? 'İnternet engelli' : 'İnternet açık';
+      S.duvarEngelle(u.paket, k.checked);
+    };
+    s.appendChild(k); el('liste').appendChild(s);
+  });
+}
+function koruma() {
+  el('koruDurum').textContent = S.korumaAcik()
+    ? 'Koruma açık. Arka plan dinleme açıkken yeni dosyalar yarım dakikada bir incelenir.'
+    : 'Koruma kapalı.';
+}
+window.__dosya = function (r) {
+  el('dosya').textContent = '';
+  el('dosya').appendChild(satir(r.ad, r.aciklama, r.seviye));
+};
+el('tara').onclick = tara;
+el('sec').onclick = function () { S && S.dosyaSec(); };
+el('koru').onclick = function () { if (S) { S.korumaAc(); koruma(); } };
+el('vtKaydet').onclick = function () { if (S) { S.vtAnahtar(el('vt').value.trim()); el('vt').value = ''; el('vtKaydet').textContent = 'Kaydedildi'; } };
+el('pil').onclick = function () { S && S.pilMuafiyeti(); };
+window.addEventListener('focus', function () { if (S) koruma(); });
+if (S) { liste(); koruma(); }
+</script>
+</body>
+</html>

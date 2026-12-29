@@ -93,6 +93,10 @@ final class Komutlar {
                         ayar().edit().remove("notlar").apply();
                         return "Notların hepsini sildim.";
                     }
+                    if (sade(is).equals("güvenlik duvarını kapat")) {
+                        GuvenlikDuvari.kapat(c);
+                        return "Güvenlik duvarını kapattım.";
+                    }
                     return yap(is);
                 }
                 if (s.matches("(hayır|iptal|iptal et|vazgeç|vazgeçtim|yok)")) return "İptal ettim.";
@@ -120,6 +124,7 @@ final class Komutlar {
 
     private static String onaySorusu(String s) {
         if (s.equals("notları sil")) return "Bütün notlar silinsin mi?";
+        if (s.equals("güvenlik duvarını kapat")) return "Güvenlik duvarı kapatılsın mı?";
         if (s.matches("(googleda|google|internette) .+ ara")) return null;
         if (s.matches(".+ (ara|telefon et)") || s.matches(".+ (mesaj|sms) (yaz|gönder|at)\\b.*")) {
             return "\"" + s + "\", emin misiniz?";

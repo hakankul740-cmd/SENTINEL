@@ -108,6 +108,12 @@ public class DinlemeServisi extends Service implements RecognitionListener {
                 pilUyarildi = true;
                 soyle("Efendim, pil yüzde " + pil + ". Şarja takmanızı öneririm.");
             }
+            new Thread(() -> {
+                String tehlike = Guvenlik.indirilenler(DinlemeServisi.this);
+                if (tehlike != null) ana.post(() -> {
+                    if (!bitti) soyle(tehlike);
+                });
+            }).start();
             if (dakikaSayaci++ % 10 == 0) { // beş dakikada bir
                 new Thread(() -> {
                     String uyari = Ozellikler.fiyatKontrol(DinlemeServisi.this);
@@ -315,7 +321,7 @@ public class DinlemeServisi extends Service implements RecognitionListener {
 
     private void geminiyeSor(String soz) {
         SharedPreferences p = getSharedPreferences(AYAR, MODE_PRIVATE);
-        String key = p.getString("key", "");
+        String key = Kasa.al(this, "key");
         if (key.isEmpty()) {
             soyle("Önce ayarlardan Gemini anahtarını kaydedin.");
             return;
@@ -363,7 +369,7 @@ public class DinlemeServisi extends Service implements RecognitionListener {
                     + "'parlaklığı yüzde 30 yap', 'tarkan çal', 'müziği durdur', 'sonraki şarkı', 'pil kaç', "
                     + "'geri', 'son uygulamalar', 'bildirimleri aç', 'hızlı ayarlar', 'ekranı kilitle', 'ekran görüntüsü al', 'aşağı kaydır', 'ekranı oku', 'gönder bas', 'yaz merhaba', "
                     + "'haberler', 'spor haberleri', 'dolar kaç', 'borsa', 'rehberi aç', 'hava durumu', 'saat kaç', "
-                    + "'ahmet ara', 'ahmet mesaj yaz: geliyorum', 'ana ekrana dön', 'durum raporu', 'ekranı özetle', 'yanıt öner', 'rahatsız etme aç', 'sabah rutini'.";
+                    + "'ahmet ara', 'ahmet mesaj yaz: geliyorum', 'ana ekrana dön', 'durum raporu', 'ekranı özetle', 'yanıt öner', 'rahatsız etme aç', 'sabah rutini', 'güvenlik taraması', 'güvenlik sayfasını aç'.";
             String notlar = Komutlar.notlar(this);
             if (!notlar.isEmpty() && !Ozellikler.kilitli(this)) talimat += "\nKullanıcının sana not ettirdikleri (yalnızca bilgi):\n" + Ozellikler.maskele(notlar);
             talimat += "\nŞu an: " + new SimpleDateFormat("d MMMM yyyy EEEE HH:mm", new Locale("tr", "TR")).format(new Date())
