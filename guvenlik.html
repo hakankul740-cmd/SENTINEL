@@ -7,6 +7,9 @@
 <style>
 *{margin:0;padding:0;box-sizing:border-box}
 body{background:#030812;color:#eaf8ff;font-family:sans-serif;padding:14px}
+#logo{display:block;width:150px;height:150px;margin:0 auto 6px;border-radius:24px}
+label{display:flex;align-items:center;gap:10px;padding:8px 0;font-size:15px}
+select{width:100%;margin-top:8px;padding:12px;border-radius:10px;border:1px solid #1f5f9f;background:#030812;color:#fff}
 header{display:flex;align-items:center;gap:12px;font-size:21px;font-weight:800;margin-bottom:14px}
 header a{color:#eaf8ff;text-decoration:none;font-size:30px;padding:0 8px}
 em{font-style:normal;color:#35e6ff}
@@ -26,9 +29,20 @@ input[type=password]{width:100%;margin-top:8px;padding:12px;border-radius:10px;b
 </head>
 <body>
 <header><a href="index.html">‹</a><div>SENTINEL <em>GÜVENLİK</em></div></header>
+<img id="logo" src="guvenlik.jpg" alt="Sentinel AI">
 <div id="puan">–</div>
 <div id="durum">Henüz tarama yapılmadı</div>
-<button id="tara">🛡 Şimdi Tara</button>
+<button id="tara">⚡ Hızlı Tarama</button>
+<button id="tam">🛡 Tam Tarama</button>
+<section><h3>ÖZEL TARAMA</h3>
+<label><input type="checkbox" id="oU" checked> Uygulamalar ve izinler</label>
+<label><input type="checkbox" id="oA" checked> Telefon ayarları</label>
+<label><input type="checkbox" id="oD"> İndirilenler klasörü</label>
+<button id="ozel">Seçilenleri Tara</button>
+<select id="tek"><option value="">Tek bir uygulamayı tara…</option></select></section>
+<section><h3>OTOMATİK TARAMA</h3>
+<label><input type="checkbox" id="oto"> Her gün bir kez tara, risk varsa sesli uyar</label>
+<small>Arka plan dinleme açıkken çalışır.</small></section>
 <section><h3>TARAMA SONUCU</h3><div id="sonuc"></div></section>
 <section><h3>GÜVENLİK DUVARI</h3><small>İşaretlediğiniz uygulama internete çıkamaz. Açıkken başka VPN kullanılamaz.</small><div id="liste"></div></section>
 <section><h3>DOSYA KONTROLÜ</h3>
@@ -36,6 +50,9 @@ input[type=password]{width:100%;margin-top:8px;padding:12px;border-radius:10px;b
 <button id="koru">İndirilenler korumasını aç</button><small id="koruDurum"></small>
 <input type="password" id="vt" placeholder="VirusTotal API anahtarı (isteğe bağlı)">
 <button id="vtKaydet">Anahtarı kaydet</button></section>
+<section><h3>ZARARLI SİTE ENGELLEME</h3>
+<small>Bağlantı ayarlarında "Özel DNS" bölümüne şunu yazın: <b>security.cloudflare-dns.com</b></small>
+<button id="dns">Bağlantı ayarlarını aç</button></section>
 <section><h3>ARKA PLAN</h3><button id="pil">Pil kısıtlamasını kaldır</button></section>
 <script>
 var S = window.AndroidSes;
@@ -47,24 +64,31 @@ function satir(ad, aciklama, seviye) {
   var k = document.createElement('small'); k.textContent = aciklama; d.appendChild(k);
   s.appendChild(d); return s;
 }
-function tara() {
+function tara(u, a, d) {
   if (!S) { el('durum').textContent = 'Güvenlik özellikleri yalnızca uygulamada çalışır.'; return; }
+  if (!u && !a && !d) { el('durum').textContent = 'En az bir alan seçin.'; return; }
+  if (d && !S.korumaAcik()) el('koruDurum').textContent = 'Dosya taraması için aşağıdan korumayı açıp izin verin.';
   el('durum').textContent = 'Taranıyor...';
-  setTimeout(function () {
-    var r = JSON.parse(S.guvenlikTara()), sorun = 0;
-    el('puan').textContent = r.puan;
-    el('puan').style.borderColor = r.puan >= 85 ? '#35f2a5' : r.puan >= 60 ? '#ffb23e' : '#ff5d6c';
-    el('sonuc').textContent = '';
-    r.bulgular.forEach(function (b) {
-      if (b.seviye !== 'iyi') sorun++;
-      el('sonuc').appendChild(satir(b.ad, b.aciklama, b.seviye));
-    });
-    el('durum').textContent = sorun ? sorun + ' konu dikkatinizi bekliyor' : 'Dikkat edilecek bir şey yok';
-  }, 50);
+  el('puan').textContent = '…';
+  window.scrollTo(0, 0);
+  S.tarama(u, a, d);
 }
+window.__tarama = function (r) {
+  if (!r) { el('durum').textContent = 'Tarama yapılamadı.'; el('puan').textContent = '–'; return; }
+  var sorun = 0;
+  el('puan').textContent = r.puan;
+  el('puan').style.borderColor = r.puan >= 85 ? '#35f2a5' : r.puan >= 60 ? '#ffb23e' : '#ff5d6c';
+  el('sonuc').textContent = '';
+  r.bulgular.forEach(function (b) {
+    if (b.seviye !== 'iyi') sorun++;
+    el('sonuc').appendChild(satir(b.ad, b.aciklama, b.seviye));
+  });
+  el('durum').textContent = sorun ? sorun + ' konu dikkatinizi bekliyor' : 'Dikkat edilecek bir şey yok';
+};
 function liste() {
   el('liste').textContent = '';
   JSON.parse(S.uygulamalar()).forEach(function (u) {
+    var o = document.createElement('option'); o.value = u.paket; o.textContent = u.ad; el('tek').appendChild(o);
     var s = satir(u.ad, u.engelli ? 'İnternet engelli' : 'İnternet açık');
     var k = document.createElement('input'); k.type = 'checkbox'; k.checked = u.engelli;
     k.onchange = function () {
@@ -83,13 +107,28 @@ window.__dosya = function (r) {
   el('dosya').textContent = '';
   el('dosya').appendChild(satir(r.ad, r.aciklama, r.seviye));
 };
-el('tara').onclick = tara;
+el('tara').onclick = function () { tara(true, true, false); };
+el('tam').onclick = function () { tara(true, true, true); };
+el('ozel').onclick = function () { tara(el('oU').checked, el('oA').checked, el('oD').checked); };
+el('tek').onchange = function () {
+  if (!S || !el('tek').value) return;
+  el('dosya').textContent = 'İnceleniyor...';
+  el('dosya').scrollIntoView();
+  S.uygulamaTara(el('tek').value);
+};
+el('oto').onchange = function () { S && S.otoTarama(el('oto').checked); };
+el('dns').onclick = function () { S && S.dnsAyari(); };
 el('sec').onclick = function () { S && S.dosyaSec(); };
 el('koru').onclick = function () { if (S) { S.korumaAc(); koruma(); } };
 el('vtKaydet').onclick = function () { if (S) { S.vtAnahtar(el('vt').value.trim()); el('vt').value = ''; el('vtKaydet').textContent = 'Kaydedildi'; } };
 el('pil').onclick = function () { S && S.pilMuafiyeti(); };
 window.addEventListener('focus', function () { if (S) koruma(); });
-if (S) { liste(); koruma(); }
+if (S) {
+  liste(); koruma();
+  el('oto').checked = S.otoAcik();
+  if (location.hash === '#tam') tara(true, true, true);
+  if (location.hash === '#ozel') el('ozel').scrollIntoView();
+}
 </script>
 </body>
 </html>

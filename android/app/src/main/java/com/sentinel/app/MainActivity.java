@@ -7,6 +7,7 @@ import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.net.VpnService;
@@ -128,12 +129,51 @@ public class MainActivity extends Activity {
             }
 
             @JavascriptInterface
-            public String guvenlikTara() {
-                try {
-                    return Guvenlik.tara(MainActivity.this).toString();
-                } catch (JSONException e) {
-                    return "{\"puan\":0,\"bulgular\":[]}";
-                }
+            public void tarama(boolean uygulamalar, boolean ayarlar, boolean dosyalar) {
+                new Thread(() -> {
+                    String sonuc;
+                    try {
+                        sonuc = Guvenlik.tara(MainActivity.this, uygulamalar, ayarlar, dosyalar).toString();
+                    } catch (Exception e) {
+                        sonuc = "null";
+                    }
+                    String js = "window.__tarama && window.__tarama(" + sonuc + ");";
+                    runOnUiThread(() -> web.evaluateJavascript(js, null));
+                }).start();
+            }
+
+            @JavascriptInterface
+            public void uygulamaTara(String paket) {
+                new Thread(() -> {
+                    try {
+                        ApplicationInfo a = getPackageManager().getApplicationInfo(paket, 0);
+                        JSONObject r = Guvenlik.dosya(MainActivity.this, new File(a.sourceDir),
+                                a.loadLabel(getPackageManager()).toString(), true);
+                        String js = "window.__dosya && window.__dosya(" + r + ");";
+                        runOnUiThread(() -> web.evaluateJavascript(js, null));
+                    } catch (PackageManager.NameNotFoundException ignored) {
+                    }
+                }).start();
+            }
+
+            @JavascriptInterface
+            public boolean otoAcik() {
+                return Guvenlik.otoAcik(MainActivity.this);
+            }
+
+            @JavascriptInterface
+            public void otoTarama(boolean ac) {
+                Guvenlik.otoTarama(MainActivity.this, ac);
+            }
+
+            @JavascriptInterface
+            public void dnsAyari() {
+                runOnUiThread(() -> {
+                    try {
+                        startActivity(new Intent(Settings.ACTION_WIRELESS_SETTINGS));
+                    } catch (ActivityNotFoundException ignored) {
+                    }
+                });
             }
 
             @JavascriptInterface
@@ -339,7 +379,8 @@ public class MainActivity extends Activity {
         }
         if (Guvenlik.SAYFA.equals(getIntent().getAction())) {
             getIntent().setAction(Intent.ACTION_MAIN);
-            web.loadUrl("https://" + HOST + "/assets/guvenlik.html");
+            String tur = getIntent().getStringExtra("tur");
+            web.loadUrl("https://" + HOST + "/assets/guvenlik.html" + (tur == null || tur.isEmpty() ? "" : "#" + tur));
             return;
         }
         String soz = getIntent().getStringExtra("komut");
@@ -446,7 +487,7 @@ public class MainActivity extends Activity {
                 byte[] tampon = new byte[65536];
                 for (int n; (n = in.read(tampon)) > 0; ) out.write(tampon, 0, n);
                 out.close();
-                r = Guvenlik.dosya(this, kopya, ad);
+                r = Guvenlik.dosya(this, kopya, ad, true);
             } catch (IOException e) {
                 return;
             } finally {

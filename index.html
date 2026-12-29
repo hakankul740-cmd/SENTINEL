@@ -651,7 +651,7 @@
       <div class="chat-bar">
         <button class="mic-circle" onclick="startVoice('cmdInput')">🎤</button>
         <input type="text" id="cmdInput" placeholder="Sana nasıl yardımcı olabilirim?" />
-        <button class="send-circle" title="Güvenlik" onclick="location.href='guvenlik.html'">🛡</button>
+        <button class="send-circle" title="Güvenlik" onclick="location.href='guvenlik.html'"><img src="guvenlik.jpg" alt="Güvenlik" style="width:100%;height:100%;border-radius:50%;object-fit:cover"></button>
         <button class="send-circle" title="Kamera" onclick="window.AndroidSes ? AndroidSes.komut('tara') : alert('Kamera yalnızca uygulamada çalışır.')">📷</button>
         <button class="send-circle" onclick="sendCmd()">↑</button>
       </div>
@@ -1310,7 +1310,7 @@ window.addEventListener('DOMContentLoaded', function() {
     '"7:30 alarm kur", "5 dakikalık zamanlayıcı kur", "sesi aç", "sesi yüzde 50 yap", "parlaklığı yüzde 30 yap", ' +
     '"tarkan çal", "müziği durdur", "sonraki şarkı", "pil kaç", "wifi aç", "bluetooth aç", "ana ekrana dön", ' +
     '"geri", "son uygulamalar", "bildirimleri aç", "hızlı ayarlar", "ekranı kilitle", "ekran görüntüsü al", ' +
-    '"aşağı kaydır", "ekranı oku", "gönder bas", "yaz merhaba", "durum raporu", "ahmet ara", "ahmet mesaj yaz: geliyorum", "ahmet whatsapptan mesaj yaz: geliyorum", "hava durumu", "ankara hava durumu", "saat kaç", "telefon bilgisi", "erkek sesi", "kadın sesi", "ahmet numarası", "haberler", "spor haberleri", "dolar kaç", "borsa", "rehberi aç", "ekranı özetle", "rahatsız etme aç", "sabah rutini", "güvenlik taraması", "güvenlik sayfasını aç". ' +
+    '"aşağı kaydır", "ekranı oku", "gönder bas", "yaz merhaba", "durum raporu", "ahmet ara", "ahmet mesaj yaz: geliyorum", "ahmet whatsapptan mesaj yaz: geliyorum", "hava durumu", "ankara hava durumu", "saat kaç", "telefon bilgisi", "erkek sesi", "kadın sesi", "ahmet numarası", "haberler", "spor haberleri", "dolar kaç", "borsa", "rehberi aç", "ekranı özetle", "rahatsız etme aç", "sabah rutini", "güvenlik taraması", "tam tarama", "otomatik taramayı aç", "güvenlik sayfasını aç". ' +
     'Listede olmayan bir telefon işlemi istenirse henüz yapamadığını dürüstçe söyle.';
 
   window.sendCmd = async function () {
