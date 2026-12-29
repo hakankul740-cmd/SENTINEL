@@ -84,6 +84,7 @@ final class Komutlar {
     String calistir(String soz) {
         synchronized (Komutlar.class) {
             String s = sade(soz);
+            if (Ozellikler.hassas(s) && Ozellikler.kilitli(c)) return "Önce telefonun kilidini açın.";
             if (onayBekliyor()) {
                 String is = bekleyen;
                 bekleyen = null;
@@ -113,7 +114,11 @@ final class Komutlar {
         return c.getSharedPreferences(DinlemeServisi.AYAR, Context.MODE_PRIVATE);
     }
 
-    private String onaySorusu(String s) {
+    static boolean onayGerekir(String s) {
+        return onaySorusu(s) != null;
+    }
+
+    private static String onaySorusu(String s) {
         if (s.equals("notları sil")) return "Bütün notlar silinsin mi?";
         if (s.matches("(googleda|google|internette) .+ ara")) return null;
         if (s.matches(".+ (ara|telefon et)") || s.matches(".+ (mesaj|sms) (yaz|gönder|at)\\b.*")) {
@@ -127,6 +132,8 @@ final class Komutlar {
 
     /** Adı, hafızası ve günaydın özeti. */
     private String kendi(String soz, String s) {
+        String ozel = Ozellikler.calis(this, c, soz, s);
+        if (ozel != null) return ozel;
         if (s.matches("(senin )?(adın|ismin) (ne|nedir)|sen kimsin|kimsin|adını söyle")) {
             return "Adım Sentinel. Bana Nöbetçi diye de seslenebilirsiniz.";
         }

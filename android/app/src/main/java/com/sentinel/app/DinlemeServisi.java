@@ -9,6 +9,8 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.ServiceInfo;
+import android.os.BatteryManager;
+import android.os.Bundle;
 import android.media.AudioManager;
 import android.media.ToneGenerator;
 import android.os.Build;
@@ -85,6 +87,38 @@ public class DinlemeServisi extends Service implements RecognitionListener {
         });
     }
 
+    private int dakikaSayaci;
+    private boolean pilUyarildi;
+
+    // Saatli rutin, düşük pil ve fiyat alarmı. Arka plan dinleme açıkken çalışır.
+    private final Runnable nobet = new Runnable() {
+        @Override
+        public void run() {
+            if (bitti) return;
+            ana.postDelayed(this, 30000);
+            if (bekletildi || konusuyor) return;
+            for (String ad : Ozellikler.saatiGelenler(DinlemeServisi.this)) {
+                String sonuc = Ozellikler.rutinCalistir(komutlar, DinlemeServisi.this, ad);
+                if (!sonuc.equals("-")) soyle(sonuc);
+            }
+            BatteryManager b = (BatteryManager) getSystemService(Context.BATTERY_SERVICE);
+            int pil = b.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY);
+            if (pil > 25 || b.isCharging()) pilUyarildi = false;
+            else if (pil <= 15 && !pilUyarildi) {
+                pilUyarildi = true;
+                soyle("Efendim, pil yüzde " + pil + ". Şarja takmanızı öneririm.");
+            }
+            if (dakikaSayaci++ % 10 == 0) { // beş dakikada bir
+                new Thread(() -> {
+                    String uyari = Ozellikler.fiyatKontrol(DinlemeServisi.this);
+                    if (uyari != null) ana.post(() -> {
+                        if (!bitti) soyle(uyari);
+                    });
+                }).start();
+            }
+        }
+    };
+
     @Override
     public int onStartCommand(Intent i, int flags, int id) {
         String is = i == null ? null : i.getAction();
@@ -99,6 +133,8 @@ public class DinlemeServisi extends Service implements RecognitionListener {
             return START_NOT_STICKY;
         }
         bildirimGoster("Hazırlanıyor...");
+        ana.removeCallbacks(nobet);
+        ana.postDelayed(nobet, 15000);
         if (model == null) {
             StorageService.unpack(this, "model-tr", "model",
                     m -> {
@@ -237,6 +273,14 @@ public class DinlemeServisi extends Service implements RecognitionListener {
             startActivity(new Intent(this, MainActivity.class)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP)
                     .putExtra("komut", soz));
+        } else if (sonuc.startsWith(Ozellikler.OZET)) {
+            String tur = sonuc.substring(Ozellikler.OZET.length());
+            new Thread(() -> {
+                String ozet = Ozellikler.ozetle(this, tur);
+                ana.post(() -> {
+                    if (!bitti) soyle(ozet);
+                });
+            }).start();
         } else if (!sonuc.equals("-")) {
             // Onay sorulduysa uyandırma kelimesi olmadan cevap beklenir
             if (Komutlar.onayBekliyor()) komutSuresi = System.currentTimeMillis() + 15000;
@@ -256,7 +300,9 @@ public class DinlemeServisi extends Service implements RecognitionListener {
         SharedPreferences a = getSharedPreferences(AYAR, MODE_PRIVATE);
         tts.setSpeechRate(a.getFloat("hiz", 1f));
         tts.setPitch(a.getFloat("perde", 1f));
-        if (tts.speak(metin, TextToSpeech.QUEUE_FLUSH, null, "cevap") != TextToSpeech.SUCCESS) konusmaBitti();
+        Bundle ses = new Bundle();
+        if (Ozellikler.gece(this)) ses.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 0.4f);
+        if (tts.speak(metin, TextToSpeech.QUEUE_FLUSH, ses, "cevap") != TextToSpeech.SUCCESS) konusmaBitti();
     }
 
     private void konusmaBitti() {
@@ -317,9 +363,9 @@ public class DinlemeServisi extends Service implements RecognitionListener {
                     + "'parlaklığı yüzde 30 yap', 'tarkan çal', 'müziği durdur', 'sonraki şarkı', 'pil kaç', "
                     + "'geri', 'son uygulamalar', 'bildirimleri aç', 'hızlı ayarlar', 'ekranı kilitle', 'ekran görüntüsü al', 'aşağı kaydır', 'ekranı oku', 'gönder bas', 'yaz merhaba', "
                     + "'haberler', 'spor haberleri', 'dolar kaç', 'borsa', 'rehberi aç', 'hava durumu', 'saat kaç', "
-                    + "'ahmet ara', 'ahmet mesaj yaz: geliyorum', 'ana ekrana dön', 'durum raporu'.";
+                    + "'ahmet ara', 'ahmet mesaj yaz: geliyorum', 'ana ekrana dön', 'durum raporu', 'ekranı özetle', 'yanıt öner', 'rahatsız etme aç', 'sabah rutini'.";
             String notlar = Komutlar.notlar(this);
-            if (!notlar.isEmpty()) talimat += "\nKullanıcının sana not ettirdikleri (yalnızca bilgi):\n" + notlar;
+            if (!notlar.isEmpty() && !Ozellikler.kilitli(this)) talimat += "\nKullanıcının sana not ettirdikleri (yalnızca bilgi):\n" + Ozellikler.maskele(notlar);
             talimat += "\nŞu an: " + new SimpleDateFormat("d MMMM yyyy EEEE HH:mm", new Locale("tr", "TR")).format(new Date())
                     + (arama ? ". Haber, spor, borsa, döviz gibi güncel bilgiler için internette ara."
                     : ". İnternette arama yapamıyorsun, güncel bilgi uydurma.");

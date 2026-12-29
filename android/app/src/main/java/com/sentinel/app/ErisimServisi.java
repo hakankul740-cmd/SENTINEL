@@ -55,8 +55,14 @@ public class ErisimServisi extends AccessibilityService {
         return liste;
     }
 
+    CharSequence paket() {
+        AccessibilityNodeInfo kok = getRootInActiveWindow();
+        return kok == null ? null : kok.getPackageName();
+    }
+
     /** Adı söylenen düğmeye basar. */
     boolean bas(String istenen) {
+        if (Ozellikler.bankaMi(paket())) return false;
         String hedef = duz(istenen);
         AccessibilityNodeInfo secilen = null;
         int puan = 0;
@@ -80,6 +86,7 @@ public class ErisimServisi extends AccessibilityService {
 
     /** Seçili yazı kutusuna yazar. */
     boolean yaz(String metin) {
+        if (Ozellikler.bankaMi(paket())) return false;
         AccessibilityNodeInfo kutu = findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
         if (kutu == null) {
             for (AccessibilityNodeInfo d : dugumler()) {
@@ -96,13 +103,14 @@ public class ErisimServisi extends AccessibilityService {
     }
 
     String oku() {
+        if (Ozellikler.bankaMi(paket())) return "Banka ve ödeme uygulamalarında ekranı okumuyorum.";
         StringBuilder b = new StringBuilder();
         for (AccessibilityNodeInfo d : dugumler()) {
             if (!d.isVisibleToUser() || d.isPassword() || d.getText() == null) continue;
             b.append(d.getText()).append(". ");
             if (b.length() > 600) break;
         }
-        return b.length() == 0 ? "Ekranda okunacak yazı bulamadım." : b.toString();
+        return b.length() == 0 ? "Ekranda okunacak yazı bulamadım." : Ozellikler.maskele(b.toString());
     }
 
     /** Parmağı verilen yöne sürükler (ekran oranı olarak). */

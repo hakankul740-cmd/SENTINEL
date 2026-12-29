@@ -1287,7 +1287,10 @@ window.addEventListener('DOMContentLoaded', function() {
       var tampon = await ctx.decodeAudioData(sesVerisi(ses.inlineData));
       kaynak = ctx.createBufferSource();
       kaynak.buffer = tampon;
-      kaynak.connect(ctx.destination);
+      var kisik = ctx.createGain();
+      kisik.gain.value = window.AndroidSes && AndroidSes.gece() ? 0.4 : 1;
+      kaynak.connect(kisik);
+      kisik.connect(ctx.destination);
       kaynak.start();
     } catch (e) {
       // Gemini sesi alınamazsa telefonun kendi Türkçe sesiyle oku
@@ -1306,7 +1309,7 @@ window.addEventListener('DOMContentLoaded', function() {
     '"7:30 alarm kur", "5 dakikalık zamanlayıcı kur", "sesi aç", "sesi yüzde 50 yap", "parlaklığı yüzde 30 yap", ' +
     '"tarkan çal", "müziği durdur", "sonraki şarkı", "pil kaç", "wifi aç", "bluetooth aç", "ana ekrana dön", ' +
     '"geri", "son uygulamalar", "bildirimleri aç", "hızlı ayarlar", "ekranı kilitle", "ekran görüntüsü al", ' +
-    '"aşağı kaydır", "ekranı oku", "gönder bas", "yaz merhaba", "durum raporu", "ahmet ara", "ahmet mesaj yaz: geliyorum", "ahmet whatsapptan mesaj yaz: geliyorum", "hava durumu", "ankara hava durumu", "saat kaç", "telefon bilgisi", "erkek sesi", "kadın sesi", "ahmet numarası", "haberler", "spor haberleri", "dolar kaç", "borsa", "rehberi aç". ' +
+    '"aşağı kaydır", "ekranı oku", "gönder bas", "yaz merhaba", "durum raporu", "ahmet ara", "ahmet mesaj yaz: geliyorum", "ahmet whatsapptan mesaj yaz: geliyorum", "hava durumu", "ankara hava durumu", "saat kaç", "telefon bilgisi", "erkek sesi", "kadın sesi", "ahmet numarası", "haberler", "spor haberleri", "dolar kaç", "borsa", "rehberi aç", "ekranı özetle", "rahatsız etme aç", "sabah rutini". ' +
     'Listede olmayan bir telefon işlemi istenirse henüz yapamadığını dürüstçe söyle.';
 
   window.sendCmd = async function () {

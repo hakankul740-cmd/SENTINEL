@@ -97,7 +97,12 @@ public class MainActivity extends Activity {
                     SharedPreferences a = getSharedPreferences(DinlemeServisi.AYAR, MODE_PRIVATE);
                     tts.setSpeechRate(hiz * a.getFloat("hiz", 1f));
                     tts.setPitch(perde * a.getFloat("perde", 1f));
-                    tts.speak(metin, TextToSpeech.QUEUE_FLUSH, null, "cevap");
+                    Bundle ses = new Bundle();
+                    if (Ozellikler.gece(MainActivity.this)) {
+                        ses.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 0.4f);
+                        tts.setSpeechRate(hiz * a.getFloat("hiz", 1f) * 0.9f);
+                    }
+                    tts.speak(metin, TextToSpeech.QUEUE_FLUSH, ses, "cevap");
                 });
             }
 
@@ -113,6 +118,11 @@ public class MainActivity extends Activity {
             }
 
             @JavascriptInterface
+            public boolean gece() {
+                return Ozellikler.gece(MainActivity.this);
+            }
+
+            @JavascriptInterface
             public boolean kameraIzni(String komut, String soz) {
                 return Komutlar.kameraIzni(komut, soz);
             }
@@ -124,7 +134,8 @@ public class MainActivity extends Activity {
 
             @JavascriptInterface
             public String hafiza() {
-                return Komutlar.notlar(MainActivity.this);
+                return Ozellikler.kilitli(MainActivity.this) ? ""
+                        : Ozellikler.maskele(Komutlar.notlar(MainActivity.this));
             }
 
             @JavascriptInterface
@@ -136,6 +147,9 @@ public class MainActivity extends Activity {
                     return ac ? "Arka planda dinliyorum. Nöbetçi demeniz yeterli." : "Arka plan dinleme kapatıldı.";
                 }
                 String sonuc = komutlar.calistir(soz);
+                if (sonuc != null && sonuc.startsWith(Ozellikler.OZET)) {
+                    return Ozellikler.ozetle(MainActivity.this, sonuc.substring(Ozellikler.OZET.length()));
+                }
                 if (!Komutlar.KAMERA.equals(sonuc)) return sonuc;
                 runOnUiThread(() -> fotoCek(soz));
                 return "-";
