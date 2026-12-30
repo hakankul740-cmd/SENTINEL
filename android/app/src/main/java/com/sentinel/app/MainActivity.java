@@ -338,10 +338,13 @@ public class MainActivity extends Activity {
             }
 
             @JavascriptInterface
-            public String komut(String soz) {
+            public String komut(String istek) {
+                String soz = istek;
+                soz = Komutlar.etiket(soz);
+                final String soylenen = soz;
                 String s = Komutlar.sade(soz);
-                if (s.matches("arka ?plan(da)? dinlemeyi (aç|başlat|kapat|durdur)")) {
-                    boolean ac = s.matches(".*(aç|başlat)");
+                if (s.matches(Komutlar.ARKA_PLAN)) {
+                    boolean ac = s.matches(".*(aç|başlat|aktif et|etkinleştir)");
                     runOnUiThread(() -> arkaPlan(ac));
                     return ac ? "Arka planda dinliyorum. Nöbetçi demeniz yeterli." : "Arka plan dinleme kapatıldı.";
                 }

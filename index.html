@@ -1311,6 +1311,7 @@ window.addEventListener('DOMContentLoaded', function() {
     '"tarkan çal", "müziği durdur", "sonraki şarkı", "pil kaç", "wifi aç", "bluetooth aç", "ana ekrana dön", ' +
     '"geri", "son uygulamalar", "bildirimleri aç", "hızlı ayarlar", "ekranı kilitle", "ekran görüntüsü al", ' +
     '"aşağı kaydır", "ekranı oku", "gönder bas", "yaz merhaba", "durum raporu", "ahmet ara", "ahmet mesaj yaz: geliyorum", "ahmet whatsapptan mesaj yaz: geliyorum", "hava durumu", "ankara hava durumu", "saat kaç", "telefon bilgisi", "erkek sesi", "kadın sesi", "ahmet numarası", "haberler", "spor haberleri", "dolar kaç", "borsa", "rehberi aç", "ekranı özetle", "rahatsız etme aç", "sabah rutini", "güvenlik taraması", "youtube kapat", "tüm uygulamaları kapat", "canlı tarama", "bildirimleri sesli oku", "burayı ev olarak kaydet", "sürüş modunu aç", "tam tarama", "otomatik taramayı aç", "güvenlik sayfasını aç". ' +
+    'Telefon işlemi için şu etiketlerden birini tek satır olarak da yazabilirsin: [KOMUT:WIFI_AYAR], [KOMUT:BLUETOOTH_AYAR], [KOMUT:ARKA_PLAN_AC], [KOMUT:ARKA_PLAN_KAPAT], [KOMUT:EL_FENERI], [KOMUT:EL_FENERI_KAPAT]. ' +
     'Listede olmayan bir telefon işlemi istenirse henüz yapamadığını dürüstçe söyle.';
 
   // Cevabı geldikçe okur: ilk cümle hazır olur olmaz konuşmaya başlar
@@ -1337,7 +1338,7 @@ window.addEventListener('DOMContentLoaded', function() {
         if (aday.groundingMetadata && aday.groundingMetadata.webSearchQueries) web = true;
         ((aday.content && aday.content.parts) || []).forEach(function (x) { if (x.text && !x.thought) metin += x.text; });
       });
-      if (cumle && metin.length >= 6 && !/^\s*KOMUT:/i.test(metin)) {
+      if (cumle && metin.length >= 6 && !/^\s*(\[|KOMUT:)/i.test(metin)) {
         var m = /^[\s\S]*[.!?…](?=\s)/.exec(metin.slice(okunan));
         if (m) { cumle(m[0].trim()); okunan += m[0].length; }
       }
@@ -1416,6 +1417,7 @@ window.addEventListener('DOMContentLoaded', function() {
       }
       var cevap = sonucu.metin;
       if (!cevap) throw new Error('Gemini boş yanıt verdi.');
+      cevap = cevap.replace(/^\s*\[KOMUT:\s*([^\]\n]+)\]/i, 'KOMUT: $1');
       // İnternetten gelen metin telefonda komut çalıştıramaz
       if (!sonucu.web && /^KOMUT:/i.test(cevap) && window.AndroidSes) {
         var komut = cevap.split('\n')[0].replace(/^KOMUT:\s*/i, '');

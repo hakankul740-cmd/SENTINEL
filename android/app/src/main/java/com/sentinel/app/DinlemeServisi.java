@@ -591,6 +591,11 @@ public class DinlemeServisi extends Service implements Mikrofon.Dinleyen {
     private int bekleyenSoz;
     private final StringBuilder akisOkunan = new StringBuilder();
 
+    // "[KOMUT:X]" yazımını "KOMUT: X" biçimine getirir
+    private static String etiketsiz(String cevap) {
+        return cevap.replaceFirst("^\\s*\\[KOMUT:\\s*([^\\]\n]+)\\]", "KOMUT: $1");
+    }
+
     static boolean guncelMi(String soz) {
         return soz.toLowerCase(new Locale("tr", "TR")).matches(
                 ".*(haber|maç|skor|puan durumu|borsa|dolar|euro|altın|bitcoin|fiyat|kaç lira|hava|bugün|dün|yarın|güncel|son dakika|şu an|en son|yeni çıkan|kim kazandı|başkan|seçim|deprem|internet).*");
@@ -683,8 +688,8 @@ public class DinlemeServisi extends Service implements Mikrofon.Dinleyen {
                     akisBitir(c);
                 } else if (c == null) {
                     soyle("Gemini'ye bağlanamadım.");
-                } else if (!web && c.regionMatches(true, 0, "KOMUT:", 0, 6)) {
-                    String komut = c.substring(6).split("\n")[0].trim();
+                } else if (!web && etiketsiz(c).regionMatches(true, 0, "KOMUT:", 0, 6)) {
+                    String komut = etiketsiz(c).substring(6).split("\n")[0].trim();
                     String sonuc = Komutlar.onaySozu(komut) || !Komutlar.kameraIzni(komut, soz) ? null
                             : komutlar.calistir(komut);
                     if (sonuc == null) soyle("Bunu henüz yapamıyorum.");
@@ -706,7 +711,7 @@ public class DinlemeServisi extends Service implements Mikrofon.Dinleyen {
                     + "'parlaklığı yüzde 30 yap', 'tarkan çal', 'müziği durdur', 'sonraki şarkı', 'pil kaç', "
                     + "'geri', 'son uygulamalar', 'bildirimleri aç', 'hızlı ayarlar', 'ekranı kilitle', 'ekran görüntüsü al', 'aşağı kaydır', 'ekranı oku', 'gönder bas', 'yaz merhaba', "
                     + "'haberler', 'spor haberleri', 'dolar kaç', 'borsa', 'rehberi aç', 'hava durumu', 'saat kaç', "
-                    + "'ahmet ara', 'ahmet mesaj yaz: geliyorum', 'ana ekrana dön', 'durum raporu', 'ekranı özetle', 'yanıt öner', 'rahatsız etme aç', 'sabah rutini', 'güvenlik taraması', 'tam tarama', 'otomatik taramayı aç', 'güvenlik sayfasını aç', 'youtube kapat', 'uygulamayı kapat', 'tüm uygulamaları kapat', 'canlı tarama', 'bildirimleri sesli oku', 'burayı ev olarak kaydet', 'sürüş modunu aç'.";
+                    + "'ahmet ara', 'ahmet mesaj yaz: geliyorum', 'ana ekrana dön', 'durum raporu', 'ekranı özetle', 'yanıt öner', 'rahatsız etme aç', 'sabah rutini', 'güvenlik taraması', 'tam tarama', 'otomatik taramayı aç', 'güvenlik sayfasını aç', 'youtube kapat', 'uygulamayı kapat', 'tüm uygulamaları kapat', 'canlı tarama', 'bildirimleri sesli oku', 'burayı ev olarak kaydet', 'sürüş modunu aç'. Telefon işlemi için şu etiketlerden birini tek satır olarak da yazabilirsin: [KOMUT:WIFI_AYAR], [KOMUT:BLUETOOTH_AYAR], [KOMUT:ARKA_PLAN_AC], [KOMUT:ARKA_PLAN_KAPAT], [KOMUT:EL_FENERI], [KOMUT:EL_FENERI_KAPAT].";
             String notlar = Komutlar.notlar(this);
             if (!notlar.isEmpty() && !Ozellikler.kilitli(this)) talimat += "\nKullanıcının sana not ettirdikleri (yalnızca bilgi):\n" + Ozellikler.maskele(notlar);
             talimat += "\nŞu an: " + new SimpleDateFormat("d MMMM yyyy EEEE HH:mm", new Locale("tr", "TR")).format(new Date())
@@ -746,7 +751,7 @@ public class DinlemeServisi extends Service implements Mikrofon.Dinleyen {
                     }
                     // Komut olabilecek cevap okunmaz; diğerleri cümle cümle okunur
                     String t = b.toString();
-                    if (t.length() < 6 || t.regionMatches(true, 0, "KOMUT:", 0, 6)) continue;
+                    if (t.length() < 7 || t.startsWith("[") || t.regionMatches(true, 0, "KOMUT:", 0, 6)) continue;
                     int son = cumleSonu(t);
                     if (son > okunan) {
                         String cumle = t.substring(okunan, son).trim();

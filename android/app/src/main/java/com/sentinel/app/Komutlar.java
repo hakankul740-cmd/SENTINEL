@@ -6,6 +6,10 @@ import android.app.ActivityManager;
 import android.app.Activity;
 import android.app.SearchManager;
 import android.content.Context;
+import android.os.Looper;
+import android.os.Handler;
+import android.content.ActivityNotFoundException;
+import android.bluetooth.BluetoothAdapter;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.pm.PackageManager;
@@ -55,6 +59,7 @@ final class Komutlar {
     static String sade(String s) {
         return s.toLowerCase(TR).replaceAll("[.,!?'’]", "").trim()
                 .replaceFirst("^(hey )?sentinel\\s*", "")
+                .replaceFirst(" kapa$", " kapat")
                 .replaceFirst(" (arar mısın|arar mısınız|arasana|arayabilir misin|arayıver|ara lütfen)$", " ara");
     }
 
@@ -81,7 +86,42 @@ final class Komutlar {
         return c.getSharedPreferences(DinlemeServisi.AYAR, Context.MODE_PRIVATE).getString("notlar", "");
     }
 
+    static final String ARKA_PLAN = "arka ?plan(da)? dinlemeyi (aç|başlat|aktif et|etkinleştir|kapat|durdur|devre dışı bırak)";
+
+    /** Yapay zekanın yazdığı etiketi komut sözüne çevirir. */
+    static String etiket(String soz) {
+        switch (soz.trim()) {
+            case "WIFI_AYAR": return "wifi ayarları";
+            case "BLUETOOTH_AYAR": return "bluetooth ayarları";
+            case "ARKA_PLAN_AC": return "arka plan dinlemeyi aç";
+            case "ARKA_PLAN_KAPAT": return "arka plan dinlemeyi kapat";
+            case "EL_FENERI": return "feneri aç";
+            case "EL_FENERI_KAPAT": return "feneri kapat";
+            default: return soz;
+        }
+    }
+
+    private String arkaPlan(boolean ac) {
+        if (!ac) {
+            ayar().edit().putBoolean("dinle", false).apply();
+            // Onay cümlesi söylenebilsin diye servis biraz sonra durur
+            new Handler(Looper.getMainLooper()).postDelayed(
+                    () -> c.stopService(new Intent(c, DinlemeServisi.class)), 4000);
+            return "Arka plan dinleme kapatıldı.";
+        }
+        ayar().edit().putBoolean("dinle", true).apply();
+        if (!DinlemeServisi.calisiyor) {
+            try {
+                c.startForegroundService(new Intent(c, DinlemeServisi.class));
+            } catch (RuntimeException e) {
+                return "Arka plan dinlemeyi başlatmak için Sentinel'i açın.";
+            }
+        }
+        return "Arka planda dinliyorum. Nöbetçi demeniz yeterli.";
+    }
+
     String calistir(String soz) {
+        soz = etiket(soz);
         synchronized (Komutlar.class) {
             String s = sade(soz);
             if (Ozellikler.hassas(s) && Ozellikler.kilitli(c)) return "Önce telefonun kilidini açın.";
@@ -102,6 +142,7 @@ final class Komutlar {
                 if (s.matches("(hayır|iptal|iptal et|vazgeç|vazgeçtim|yok)")) return "İptal ettim.";
             }
             bekleyen = null;
+            if (s.matches(ARKA_PLAN)) return arkaPlan(s.matches(".*(aç|başlat|aktif et|etkinleştir)"));
             String ozel = kendi(soz, s);
             if (ozel != null) return ozel;
             String soru = onaySorusu(s);
@@ -565,19 +606,36 @@ final class Komutlar {
             return "Pil yüzde " + b.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) + ".";
         }
 
-        // Android uygulamaların bunları doğrudan açıp kapatmasına izin vermez, ayar ekranı açılır
-        Matcher ayar = Pattern.compile("(wifi|wi-fi|bluetooth|mobil veri|uçak modu|konum)(yi|u|nu)? (aç|kapat|ayarları|ayarlarını aç)").matcher(s);
-        if (ayar.matches()) {
-            String ad = ayar.group(1);
-            String ekran = ad.startsWith("wi") ? Settings.ACTION_WIFI_SETTINGS
-                    : ad.equals("bluetooth") ? Settings.ACTION_BLUETOOTH_SETTINGS
-                    : ad.equals("mobil veri") ? Settings.ACTION_DATA_ROAMING_SETTINGS
-                    : ad.equals("uçak modu") ? Settings.ACTION_AIRPLANE_MODE_SETTINGS
-                    : Settings.ACTION_LOCATION_SOURCE_SETTINGS;
-            ac(new Intent(ekran));
-            return "Ayar ekranını açtım, oradan değiştirebilirsiniz.";
-        }
+        // Android uygulamaların bunları doğrudan açıp kapatmasına izin vermez, panel ya da ayar ekranı açılır
+        Matcher ayar = Pattern.compile("(wifi|wi-fi|wi fi|vayfay|internet|bluetooth|blutut|mobil veri|uçak modu|konum)"
+                + "(yi|u|nu|i|ü|ı)? (aç|kapat|ayarları|ayarlarını aç)").matcher(s);
+        if (ayar.matches()) return ayarAc(ayar.group(1), ayar.group(3));
         return null;
+    }
+
+    private String ayarAc(String ad, String is) {
+        if (Ozellikler.kilitli(c)) return "Önce telefonun kilidini açın.";
+        boolean ac = is.equals("aç");
+        if (ad.startsWith("wi") || ad.equals("vayfay") || ad.equals("internet")) {
+            ac(new Intent(Build.VERSION.SDK_INT >= 29
+                    ? Settings.Panel.ACTION_INTERNET_CONNECTIVITY : Settings.ACTION_WIFI_SETTINGS));
+            return "İnternet panelini açtım. Wi-Fi'ye dokunmanız yeterli.";
+        }
+        if (ad.startsWith("blu")) {
+            if (ac) {
+                try { // sistem "Bluetooth açılsın mı?" diye sorar
+                    ac(new Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE));
+                    return "Bluetooth için onay penceresini açtım.";
+                } catch (SecurityException | ActivityNotFoundException ignored) {
+                }
+            }
+            ac(new Intent(Settings.ACTION_BLUETOOTH_SETTINGS));
+            return "Bluetooth ayarlarını açtım.";
+        }
+        ac(new Intent(ad.equals("mobil veri") ? Settings.ACTION_DATA_ROAMING_SETTINGS
+                : ad.equals("uçak modu") ? Settings.ACTION_AIRPLANE_MODE_SETTINGS
+                : Settings.ACTION_LOCATION_SOURCE_SETTINGS));
+        return "Ayar ekranını açtım, oradan değiştirebilirsiniz.";
     }
 
     private void kaydir(AudioManager am, int akis, int adim) {
