@@ -498,39 +498,14 @@ public class DinlemeServisi extends Service implements RecognitionListener {
                 o.write(govde.toString().getBytes(StandardCharsets.UTF_8));
             }
             if (h.getResponseCode() != 200) return null;
-            StringBuilder b = new StringBuilder();
-            boolean webden = false;
-            int okunan = 0;
-            try (BufferedReader r = new BufferedReader(new InputStreamReader(h.getInputStream(), StandardCharsets.UTF_8))) {
-                for (String satir; (satir = r.readLine()) != null; ) {
-                    if (!satir.startsWith("data:")) continue;
-                    JSONObject aday = new JSONObject(satir.substring(5)).getJSONArray("candidates").getJSONObject(0);
-                    JSONObject kaynak = aday.optJSONObject("groundingMetadata");
-                    if (kaynak != null && kaynak.has("webSearchQueries")) webden = true;
-                    JSONObject icerik = aday.optJSONObject("content");
-                    JSONArray parcalar = icerik == null ? null : icerik.optJSONArray("parts");
-                    for (int i = 0; parcalar != null && i < parcalar.length(); i++) {
-                        JSONObject x = parcalar.getJSONObject(i);
-                        if (!x.optBoolean("thought")) b.append(x.optString("text"));
-                    }
-                    // Komut olabilecek cevap okunmaz; diğerleri cümle cümle okunur
-                    String t = b.toString();
-                    if (t.length() < 6 || t.regionMatches(true, 0, "KOMUT:", 0, 6)) continue;
-                    int son = cumleSonu(t);
-                    if (son > okunan) {
-                        String cumle = t.substring(okunan, son).trim();
-                        okunan = son;
-                        akisSayisi++;
-                        ana.post(() -> akisCumlesi(cumle));
-                    }
-                }
+            String yanit;
+            try (InputStream in = h.getInputStream()) {
+                yanit = new Scanner(in, "UTF-8").useDelimiter("\\A").next();
             }
-            if (b.length() == 0) return null;
-            if (okunan > 0) {
-                String kalan = b.substring(okunan).trim();
-                if (!kalan.isEmpty()) ana.post(() -> akisCumlesi(kalan));
-            }
-            return new String[]{b.toString().trim(), webden ? "web" : null};
+            String veri = new JSONObject(yanit).getJSONArray("candidates").getJSONObject(0)
+                    .getJSONObject("content").getJSONArray("parts").getJSONObject(0)
+                    .getJSONObject("inlineData").getString("data");
+            return Base64.decode(veri, Base64.DEFAULT);
         } catch (Exception e) {
             return null;
         } finally {
@@ -691,20 +666,39 @@ public class DinlemeServisi extends Service implements RecognitionListener {
                 o.write(govde.toString().getBytes(StandardCharsets.UTF_8));
             }
             if (h.getResponseCode() != 200) return null;
-            String yanit;
-            try (InputStream in = h.getInputStream()) {
-                yanit = new Scanner(in, "UTF-8").useDelimiter("\\A").next();
-            }
-            JSONObject aday = new JSONObject(yanit).getJSONArray("candidates").getJSONObject(0);
-            JSONObject kaynak = aday.optJSONObject("groundingMetadata");
-            boolean webden = kaynak != null && kaynak.has("webSearchQueries");
-            JSONArray parcalar = aday.getJSONObject("content").getJSONArray("parts");
             StringBuilder b = new StringBuilder();
-            for (int i = 0; i < parcalar.length(); i++) {
-                JSONObject x = parcalar.getJSONObject(i);
-                if (!x.optBoolean("thought")) b.append(x.optString("text"));
+            boolean webden = false;
+            int okunan = 0;
+            try (BufferedReader r = new BufferedReader(new InputStreamReader(h.getInputStream(), StandardCharsets.UTF_8))) {
+                for (String satir; (satir = r.readLine()) != null; ) {
+                    if (!satir.startsWith("data:")) continue;
+                    JSONObject aday = new JSONObject(satir.substring(5)).getJSONArray("candidates").getJSONObject(0);
+                    JSONObject kaynak = aday.optJSONObject("groundingMetadata");
+                    if (kaynak != null && kaynak.has("webSearchQueries")) webden = true;
+                    JSONObject icerik = aday.optJSONObject("content");
+                    JSONArray parcalar = icerik == null ? null : icerik.optJSONArray("parts");
+                    for (int i = 0; parcalar != null && i < parcalar.length(); i++) {
+                        JSONObject x = parcalar.getJSONObject(i);
+                        if (!x.optBoolean("thought")) b.append(x.optString("text"));
+                    }
+                    // Komut olabilecek cevap okunmaz; diğerleri cümle cümle okunur
+                    String t = b.toString();
+                    if (t.length() < 6 || t.regionMatches(true, 0, "KOMUT:", 0, 6)) continue;
+                    int son = cumleSonu(t);
+                    if (son > okunan) {
+                        String cumle = t.substring(okunan, son).trim();
+                        okunan = son;
+                        akisSayisi++;
+                        ana.post(() -> akisCumlesi(cumle));
+                    }
+                }
             }
-            return b.length() == 0 ? null : new String[]{b.toString().trim(), webden ? "web" : null};
+            if (b.length() == 0) return null;
+            if (okunan > 0) {
+                String kalan = b.substring(okunan).trim();
+                if (!kalan.isEmpty()) ana.post(() -> akisCumlesi(kalan));
+            }
+            return new String[]{b.toString().trim(), webden ? "web" : null};
         } catch (Exception e) {
             return null;
         } finally {
