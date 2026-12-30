@@ -39,7 +39,9 @@ import org.vosk.android.RecognitionListener;
 import org.vosk.android.SpeechService;
 import org.vosk.android.StorageService;
 
+import java.io.BufferedReader;
 import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
@@ -130,7 +132,7 @@ public class DinlemeServisi extends Service implements RecognitionListener {
 
                 @Override
                 public void onDone(String id) {
-                    ana.post(() -> konusmaBitti());
+                    ana.post(() -> sozBitti());
                 }
 
                 @Override
@@ -410,6 +412,7 @@ public class DinlemeServisi extends Service implements RecognitionListener {
     private void soyle(String metin) {
         konusuyor = true;
         sonMetin = metin;
+        bekleyenSoz = 1;
         duraklat();
         bildirimGoster("Cevap: " + metin);
         // Konuşma motoru bitti haberini vermezse dinleme takılı kalmasın
@@ -445,6 +448,7 @@ public class DinlemeServisi extends Service implements RecognitionListener {
     private void yedekSes() {
         ana.removeCallbacks(sesGelmedi);
         if (!konusuyor || bitti) return;
+        akisKesildi = true;
         tts.shutdown();
         ttsKur();
         String metin = sonMetin;
@@ -494,14 +498,39 @@ public class DinlemeServisi extends Service implements RecognitionListener {
                 o.write(govde.toString().getBytes(StandardCharsets.UTF_8));
             }
             if (h.getResponseCode() != 200) return null;
-            String yanit;
-            try (InputStream in = h.getInputStream()) {
-                yanit = new Scanner(in, "UTF-8").useDelimiter("\\A").next();
+            StringBuilder b = new StringBuilder();
+            boolean webden = false;
+            int okunan = 0;
+            try (BufferedReader r = new BufferedReader(new InputStreamReader(h.getInputStream(), StandardCharsets.UTF_8))) {
+                for (String satir; (satir = r.readLine()) != null; ) {
+                    if (!satir.startsWith("data:")) continue;
+                    JSONObject aday = new JSONObject(satir.substring(5)).getJSONArray("candidates").getJSONObject(0);
+                    JSONObject kaynak = aday.optJSONObject("groundingMetadata");
+                    if (kaynak != null && kaynak.has("webSearchQueries")) webden = true;
+                    JSONObject icerik = aday.optJSONObject("content");
+                    JSONArray parcalar = icerik == null ? null : icerik.optJSONArray("parts");
+                    for (int i = 0; parcalar != null && i < parcalar.length(); i++) {
+                        JSONObject x = parcalar.getJSONObject(i);
+                        if (!x.optBoolean("thought")) b.append(x.optString("text"));
+                    }
+                    // Komut olabilecek cevap okunmaz; diğerleri cümle cümle okunur
+                    String t = b.toString();
+                    if (t.length() < 6 || t.regionMatches(true, 0, "KOMUT:", 0, 6)) continue;
+                    int son = cumleSonu(t);
+                    if (son > okunan) {
+                        String cumle = t.substring(okunan, son).trim();
+                        okunan = son;
+                        akisSayisi++;
+                        ana.post(() -> akisCumlesi(cumle));
+                    }
+                }
             }
-            String veri = new JSONObject(yanit).getJSONArray("candidates").getJSONObject(0)
-                    .getJSONObject("content").getJSONArray("parts").getJSONObject(0)
-                    .getJSONObject("inlineData").getString("data");
-            return Base64.decode(veri, Base64.DEFAULT);
+            if (b.length() == 0) return null;
+            if (okunan > 0) {
+                String kalan = b.substring(okunan).trim();
+                if (!kalan.isEmpty()) ana.post(() -> akisCumlesi(kalan));
+            }
+            return new String[]{b.toString().trim(), webden ? "web" : null};
         } catch (Exception e) {
             return null;
         } finally {
@@ -520,6 +549,69 @@ public class DinlemeServisi extends Service implements RecognitionListener {
         if (!bitti && !bekletildi && !sira.isEmpty()) soyle(sira.poll());
     }
 
+    private volatile int akisSayisi;
+    private boolean akisSuruyor, akisKesildi;
+    private int bekleyenSoz;
+    private final StringBuilder akisOkunan = new StringBuilder();
+
+    static boolean guncelMi(String soz) {
+        return soz.toLowerCase(new Locale("tr", "TR")).matches(
+                ".*(haber|maç|skor|puan durumu|borsa|dolar|euro|altın|bitcoin|fiyat|kaç lira|hava|bugün|dün|yarın|güncel|son dakika|şu an|en son|yeni çıkan|kim kazandı|başkan|seçim|deprem|internet).*");
+    }
+
+    /** Son tamamlanmış cümlenin bittiği yer. */
+    private static int cumleSonu(String t) {
+        for (int i = t.length() - 2; i > 0; i--) {
+            if (".!?…".indexOf(t.charAt(i)) >= 0 && Character.isWhitespace(t.charAt(i + 1))) return i + 1;
+        }
+        return 0;
+    }
+
+    private void akisBaslat() {
+        akisSayisi = 0;
+        akisSuruyor = false;
+        akisKesildi = false;
+        akisOkunan.setLength(0);
+    }
+
+    private void akisCumlesi(String cumle) {
+        if (bitti || akisKesildi) return;
+        akisOkunan.append(cumle).append(' ');
+        if (!akisSuruyor) {
+            if (!ttsHazir || bekletildi) { // sonunda tek parça okunur
+                akisKesildi = true;
+                akisOkunan.setLength(0);
+                return;
+            }
+            akisSuruyor = true;
+            soyle(cumle);
+            return;
+        }
+        if (!konusuyor || !ttsHazir) return;
+        sonMetin = akisOkunan.toString();
+        bildirimGoster("Cevap: " + sonMetin);
+        ana.removeCallbacks(konusmaZamanAsimi);
+        ana.postDelayed(konusmaZamanAsimi, 8000 + sonMetin.length() * 120L);
+        Bundle ses = new Bundle();
+        if (Ozellikler.gece(this)) ses.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 0.4f);
+        if (tts.speak(cumle, TextToSpeech.QUEUE_ADD, ses, "cevap") == TextToSpeech.SUCCESS) bekleyenSoz++;
+    }
+
+    private void akisBitir(String tam) {
+        boolean okundu = akisSuruyor && !akisKesildi;
+        akisSuruyor = false;
+        if (!okundu) {
+            if (tam != null) duyur(this, tam);
+        } else if (konusuyor && bekleyenSoz <= 0) {
+            konusmaBitti();
+        }
+    }
+
+    // Bir cümle bitti; sırada cümle yoksa ve cevap tamamlandıysa dinlemeye dön
+    private void sozBitti() {
+        if (--bekleyenSoz <= 0 && !akisSuruyor) konusmaBitti();
+    }
+
     private void geminiyeSor(String soz) {
         SharedPreferences p = getSharedPreferences(AYAR, MODE_PRIVATE);
         String key = Kasa.al(this, "key");
@@ -527,25 +619,32 @@ public class DinlemeServisi extends Service implements RecognitionListener {
             soyle("Önce ayarlardan Gemini anahtarını kaydedin.");
             return;
         }
-        String[] modeller = {p.getString("model", "gemini-helium"), "gemini-3.8-flash", "gemini-3.5-flash-lite"};
+        String secili = p.getString("model", "gemini-helium");
+        // Hız için önce Flash-Lite; kullanıcı Pro seçtiyse ona uyulur
+        String[] modeller = secili.contains("pro") ? new String[]{secili, "gemini-3.5-flash-lite"}
+                : new String[]{"gemini-3.5-flash-lite", secili, "gemini-3.8-flash"};
+        boolean guncel = guncelMi(soz);
+        akisBaslat();
         new Thread(() -> {
             String cevap = null;
             boolean webden = false;
             for (String ad : modeller) {
-                // Önce internet aramasıyla, olmazsa aramasız dene
-                String[] y = istek(ad, key, soz, true);
-                if (y == null) y = istek(ad, key, soz, false);
+                String[] y = istek(ad, key, soz, guncel);
+                if (y == null && guncel && akisSayisi == 0) y = istek(ad, key, soz, false);
                 if (y != null) {
                     cevap = y[0];
                     webden = y[1] != null;
                     break;
                 }
+                if (akisSayisi > 0) break; // yarıda kaldıysa baştan okuma
             }
             final boolean web = webden;
             final String c = cevap;
             ana.post(() -> {
                 if (bitti) return;
-                if (c == null) {
+                if (akisSayisi > 0) {
+                    akisBitir(c);
+                } else if (c == null) {
                     soyle("Gemini'ye bağlanamadım.");
                 } else if (!web && c.regionMatches(true, 0, "KOMUT:", 0, 6)) {
                     String komut = c.substring(6).split("\n")[0].trim();
@@ -581,9 +680,9 @@ public class DinlemeServisi extends Service implements RecognitionListener {
                     .put("contents", new JSONArray().put(parca(soz).put("role", "user")));
             if (arama) govde.put("tools", new JSONArray().put(new JSONObject().put("google_search", new JSONObject())));
             h = (HttpURLConnection) new URL("https://generativelanguage.googleapis.com/v1beta/models/"
-                    + ad + ":generateContent").openConnection();
-            h.setConnectTimeout(15000);
-            h.setReadTimeout(30000);
+                    + ad + ":streamGenerateContent?alt=sse").openConnection();
+            h.setConnectTimeout(8000);
+            h.setReadTimeout(20000);
             h.setRequestMethod("POST");
             h.setRequestProperty("Content-Type", "application/json");
             h.setRequestProperty("x-goog-api-key", key);

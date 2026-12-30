@@ -25,7 +25,7 @@ button{width:100%;border:0;border-radius:30px;padding:14px;margin-top:8px;font-s
 var S = window.AndroidSes;
 var v = document.getElementById('v'), yazi = document.getElementById('yazi'), dur = document.getElementById('dur');
 var akis = null, zaman = null, mesgul = false, aciliyor = false, nesil = 0, deneme = 0, soruBekliyor = '', durdu = false, onceki = '', sayac = 0;
-var SINIR = 40; // Gemini kotası dolmasın diye otomatik anlatım bir süre sonra durur
+var SINIR = 60; // Gemini kotası dolmasın diye otomatik anlatım bir süre sonra durur
 
 function ayar() {
   try { return JSON.parse(localStorage.getItem('gardiyan_settings_v1') || '{}'); } catch (e) { return {}; }
@@ -48,7 +48,7 @@ async function basla() {
     deneme = 0;
     if (S) S.ekranAcik(true);
     yazi.textContent = 'Bakıyorum...';
-    planla(1500);
+    planla(500);
   } catch (e) {
     if (no !== nesil) return;
     yazi.textContent = 'Kamera açılamadı (' + e.name + '). Kamera iznini kontrol edin.';
@@ -74,15 +74,15 @@ function planla(ms) {
 }
 function otomatik() {
   if (!akis) return;
-  if (mesgul || !v.videoWidth || (S && S.konusuyorMu())) return planla(1000);
+  if (mesgul || !v.videoWidth || (S && S.konusuyorMu())) return planla(400);
   if (soruBekliyor) {
     var s = soruBekliyor;
     soruBekliyor = '';
-    bak(s).then(function () { planla(8000); });
+    bak(s).then(function () { planla(2500); });
     return;
   }
   if (++sayac > SINIR) { duraklat(true); return soyle('Otomatik anlatımı durdurdum. Devam için düğmeye basın.'); }
-  bak('').then(function (bekle) { planla(bekle || 8000); });
+  bak('').then(function (bekle) { planla(bekle || 2500); });
 }
 
 async function bak(soru) {
@@ -91,21 +91,21 @@ async function bak(soru) {
   var key = (a.geminiKey || '').replace(/[^A-Za-z0-9._-]/g, '');
   if (!key) { duraklat(true); return soyle('Önce ayarlardan Gemini anahtarını kaydedin.'); }
   mesgul = true;
-  var k = Math.min(1, 768 / Math.max(v.videoWidth, v.videoHeight));
+  var k = Math.min(1, 512 / Math.max(v.videoWidth, v.videoHeight));
   var t = document.createElement('canvas');
   t.width = v.videoWidth * k; t.height = v.videoHeight * k;
   t.getContext('2d').drawImage(v, 0, 0, t.width, t.height);
   var istem = 'Türkçe, kısa ve doğal konuş, markdown kullanma. Bu canlı kamera görüntüsü. ' + (soru
     ? 'Soru: ' + soru
     : 'Ne gördüğünü tek cümleyle söyle, yazı varsa oku. Öncekiyle aynı sahneyse yalnızca AYNI yaz. Önceki: ' + onceki);
-  var modeller = [a.geminiModel || 'gemini-helium', 'gemini-3.8-flash', 'gemini-3.5-flash-lite'], hata = '', kota = false;
+  var modeller = ['gemini-3.5-flash-lite', a.geminiModel || 'gemini-helium', 'gemini-3.8-flash'], hata = '', kota = false;
   for (var i = 0; i < modeller.length; i++) {
     try {
       var r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + modeller[i] + ':generateContent', {
         method: 'POST', signal: AbortSignal.timeout(20000),
         headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
         body: JSON.stringify({ contents: [{ parts: [
-          { inlineData: { mimeType: 'image/jpeg', data: t.toDataURL('image/jpeg', 0.7).split(',')[1] } }, { text: istem } ] }] })
+          { inlineData: { mimeType: 'image/jpeg', data: t.toDataURL('image/jpeg', 0.6).split(',')[1] } }, { text: istem } ] }] })
       });
       var j = await r.json();
       if (!r.ok) { hata = 'Hata ' + r.status; kota = r.status === 429; continue; }
@@ -143,7 +143,7 @@ document.getElementById('sor').onclick = function () {
       yazi.textContent = 'Bakıyorum...';
       soruBekliyor = soz;
       durdu = onceDurdu;
-      planla(800);
+      planla(100);
     }
   };
   S.dinle();

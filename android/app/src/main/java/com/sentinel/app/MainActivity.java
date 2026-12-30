@@ -164,6 +164,22 @@ public class MainActivity extends Activity {
                 });
             }
 
+            /** Akan cevabın sonraki cümlesi: kesmeden sıraya ekler. */
+            @JavascriptInterface
+            public void konusEkle(String metin) {
+                runOnUiThread(() -> {
+                    if (!ttsHazir) return;
+                    Bundle ses = new Bundle();
+                    if (Ozellikler.gece(MainActivity.this)) ses.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 0.4f);
+                    tts.speak(metin, TextToSpeech.QUEUE_ADD, ses, "cevap");
+                });
+            }
+
+            @JavascriptInterface
+            public boolean dogalSes() {
+                return getSharedPreferences(DinlemeServisi.AYAR, MODE_PRIVATE).getBoolean("dogal_ses", false);
+            }
+
             @JavascriptInterface
             public void sus() {
                 runOnUiThread(() -> tts.stop());

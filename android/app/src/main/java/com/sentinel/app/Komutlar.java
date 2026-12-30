@@ -278,6 +278,11 @@ final class Komutlar {
     /** Ses tonu seçimi: Gemini sesi, telefon sesinin perdesi ve hızı. */
     private String sesTonu(String s) {
         String ad = null, gemini = "Kore";
+        if (s.matches("(doğal|hızlı) ses(e geç|i kullan|le konuş)?")) {
+            boolean dogal = s.startsWith("doğal");
+            ayar().edit().putBoolean("dogal_ses", dogal).apply();
+            return dogal ? "Doğal sese geçtim. Cevaplar biraz gecikebilir." : "Hızlı sese geçtim.";
+        }
         float perde = 1f;
         if (s.matches("sesini değiştir|ses tonunu değiştir|farklı (bir )?sesle konuş")) {
             String[] sira = {"normal", "erkek", "ince", "neşeli", "kalın"};

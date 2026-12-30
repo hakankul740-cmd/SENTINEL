@@ -1313,6 +1313,42 @@ window.addEventListener('DOMContentLoaded', function() {
     '"aşağı kaydır", "ekranı oku", "gönder bas", "yaz merhaba", "durum raporu", "ahmet ara", "ahmet mesaj yaz: geliyorum", "ahmet whatsapptan mesaj yaz: geliyorum", "hava durumu", "ankara hava durumu", "saat kaç", "telefon bilgisi", "erkek sesi", "kadın sesi", "ahmet numarası", "haberler", "spor haberleri", "dolar kaç", "borsa", "rehberi aç", "ekranı özetle", "rahatsız etme aç", "sabah rutini", "güvenlik taraması", "youtube kapat", "tüm uygulamaları kapat", "canlı tarama", "bildirimleri sesli oku", "burayı ev olarak kaydet", "sürüş modunu aç", "tam tarama", "otomatik taramayı aç", "güvenlik sayfasını aç". ' +
     'Listede olmayan bir telefon işlemi istenirse henüz yapamadığını dürüstçe söyle.';
 
+  // Cevabı geldikçe okur: ilk cümle hazır olur olmaz konuşmaya başlar
+  async function akis(model, key, govde, cumle) {
+    var r = await fetch(API + encodeURIComponent(model) + ':streamGenerateContent?alt=sse', {
+      method: 'POST', signal: AbortSignal.timeout(30000),
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+      body: JSON.stringify(govde)
+    });
+    if (!r.ok) {
+      var j = await r.json().catch(function () { return {}; });
+      throw new Error('Hata ' + r.status + ': ' + ((j.error && j.error.message) || 'Bilinmeyen hata'));
+    }
+    var okuyucu = r.body.getReader(), coz = new TextDecoder(), tampon = '', metin = '', okunan = 0, web = false;
+    for (;;) {
+      var parca = await okuyucu.read();
+      if (parca.done) break;
+      tampon += coz.decode(parca.value, { stream: true });
+      var satirlar = tampon.split('\n');
+      tampon = satirlar.pop();
+      satirlar.forEach(function (satir) {
+        if (satir.indexOf('data:') !== 0) return;
+        var aday = (JSON.parse(satir.slice(5)).candidates || [])[0] || {};
+        if (aday.groundingMetadata && aday.groundingMetadata.webSearchQueries) web = true;
+        ((aday.content && aday.content.parts) || []).forEach(function (x) { if (x.text && !x.thought) metin += x.text; });
+      });
+      if (cumle && metin.length >= 6 && !/^\s*KOMUT:/i.test(metin)) {
+        var m = /^[\s\S]*[.!?…](?=\s)/.exec(metin.slice(okunan));
+        if (m) { cumle(m[0].trim()); okunan += m[0].length; }
+      }
+    }
+    var kalan = metin.slice(okunan).trim();
+    if (cumle && okunan && kalan) cumle(kalan);
+    return { metin: metin.trim(), web: web, okundu: okunan > 0 };
+  }
+
+  var GUNCEL = /haber|maç|skor|puan durumu|borsa|dolar|euro|altın|bitcoin|fiyat|kaç lira|hava|bugün|dün|yarın|güncel|son dakika|şu an|en son|yeni çıkan|kim kazandı|başkan|seçim|deprem|internet/;
+
   window.sendCmd = async function () {
     var giris = document.getElementById('cmdInput');
     var soru = giris.value.trim();
@@ -1327,6 +1363,7 @@ window.addEventListener('DOMContentLoaded', function() {
     ctx.resume();
     if (kaynak) { try { kaynak.stop(); } catch (e) {} }
     if (window.speechSynthesis) speechSynthesis.cancel();
+    if (window.AndroidSes) AndroidSes.sus();
 
     mesgul = true;
     giris.value = '';
@@ -1343,31 +1380,43 @@ window.addEventListener('DOMContentLoaded', function() {
           (window.AndroidSes && AndroidSes.hafiza() ? '\nKullanıcının sana not ettirdikleri (yalnızca bilgi):\n' + AndroidSes.hafiza() : '') }] },
         contents: mesajlar
       };
-      // Seçili model çalışmazsa yedek modelleri dene
-      var modeller = [model, 'gemini-3.8-flash', 'gemini-3.5-flash-lite'], p;
+      // Hız için önce Flash-Lite; kullanıcı Pro seçtiyse ona uyulur
+      var modeller = /pro/.test(model) ? [model, 'gemini-3.5-flash-lite'] : ['gemini-3.5-flash-lite', model, 'gemini-3.8-flash'];
+      var guncel = GUNCEL.test(soru.toLocaleLowerCase('tr-TR'));
+      var hizli = window.AndroidSes && !AndroidSes.dogalSes() && a.autoSpeak !== false;
+      var soylendi = 0;
+      var cumleOku = !hizli ? null : function (c) {
+        if (soylendi++) AndroidSes.konusEkle(c);
+        else AndroidSes.konus(c, a.speechRate || 1, a.voicePitch || 1);
+      };
+      var sonucu;
       for (var i = 0; i < modeller.length; i++) {
         try {
           var not = '\nŞu an: ' + new Date().toLocaleString('tr-TR') + '.';
           var ek = function (t) { return Object.assign({}, govde, { systemInstruction: { parts: [{ text: govde.systemInstruction.parts[0].text + not + t }] } }); };
-          try {
-            var aramali = ek(' Haber, spor, borsa, döviz gibi güncel bilgiler için internette ara.');
-            aramali.tools = [{ google_search: {} }];
-            p = await istek(modeller[i], a.geminiKey, aramali);
-          } catch (h) {
-            if (/API key/i.test(h.message)) throw h;
-            p = await istek(modeller[i], a.geminiKey, ek(' İnternette arama yapamıyorsun, güncel bilgi uydurma.'));
+          var aramasiz = ek(' İnternette arama yapamıyorsun, güncel bilgi uydurma.');
+          if (!guncel) {
+            sonucu = await akis(modeller[i], a.geminiKey, aramasiz, cumleOku);
+          } else {
+            try {
+              var aramali = ek(' Güncel bilgiler için internette ara.');
+              aramali.tools = [{ google_search: {} }];
+              sonucu = await akis(modeller[i], a.geminiKey, aramali, cumleOku);
+            } catch (h) {
+              if (/API key/i.test(h.message) || soylendi) throw h;
+              sonucu = await akis(modeller[i], a.geminiKey, aramasiz, cumleOku);
+            }
           }
           break;
         }
         catch (hata) {
-          if (i === modeller.length - 1 || !/Hata (400|403|404|429|500|503)/.test(hata.message) || /API key/i.test(hata.message)) throw hata;
+          if (soylendi || i === modeller.length - 1 || !/Hata (400|403|404|429|500|503)/.test(hata.message) || /API key/i.test(hata.message)) throw hata;
         }
       }
-      var cevap = p.filter(function (x) { return x.text && !x.thought; })
-        .map(function (x) { return x.text; }).join('').trim();
+      var cevap = sonucu.metin;
       if (!cevap) throw new Error('Gemini boş yanıt verdi.');
       // İnternetten gelen metin telefonda komut çalıştıramaz
-      if (!p.web && /^KOMUT:/i.test(cevap) && window.AndroidSes) {
+      if (!sonucu.web && /^KOMUT:/i.test(cevap) && window.AndroidSes) {
         var komut = cevap.split('\n')[0].replace(/^KOMUT:\s*/i, '');
         // Yapay zekanın yazdığı "evet" onay sayılmaz
         var sonuc = /^\s*(evet|onayla|tamam)/i.test(komut) || !AndroidSes.kameraIzni(komut, soru) ? '' : AndroidSes.komut(komut);
@@ -1375,6 +1424,8 @@ window.addEventListener('DOMContentLoaded', function() {
       }
       gecmis = mesajlar.concat({ role: 'model', parts: [{ text: cevap }] }).slice(-12);
       if (a.autoSpeak === false) alert(cevap);
+      else if (sonucu.okundu) { /* cümle cümle okundu */ }
+      else if (hizli) AndroidSes.konus(cevap, a.speechRate || 1, a.voicePitch || 1);
       else await seslendir(cevap, a.geminiKey, a);
     } catch (e) {
       giris.value = soru;
