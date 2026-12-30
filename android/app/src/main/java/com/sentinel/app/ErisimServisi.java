@@ -97,7 +97,8 @@ public class ErisimServisi extends AccessibilityService {
             }
         }
         if (deneme >= 8) {
-            bitir(ad + " tamamen durdurulamadı, ana ekrana döndüm.");
+            bitir(ad + " durdurulamadı: " + (onayda ? "onay düğmesini" : "Durmaya zorla düğmesini")
+                    + " ekranda bulamadım.");
             return;
         }
         ana.postDelayed(() -> kapatAdimi(ad, onayda, deneme + 1), 500);

@@ -434,13 +434,12 @@ final class Komutlar {
                 ac(new Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + s.replaceAll("[^+0-9]", ""))));
                 return "-";
             }
-            if (s.matches("(tüm|bütün|açık) uygulamaları kapat|uygulamaların (hepsini|tümünü) kapat|hepsini kapat")) {
+            if (s.matches("((tüm|bütün|açık|açılan|açtığın|açtığım)( olan)? )?(uygulamaları|uygulamaların (hepsini|tümünü)|hepsini) kapat")) {
                 if (ErisimServisi.ornek == null) return erisimIste();
                 ErisimServisi.ornek.tumunuKapat();
                 return "Uygulamaları kapatıyorum.";
             }
-            if (s.matches("((bu|açık) )?uygulamayı kapat")) return anaEkran();
-            if (s.matches("(son( açtığın)?|açtığın) (uygulamayı|uygulamasını) kapat")) return onPlandakiniKapat();
+            if (s.matches("((bu|açık|açılan|son|açtığın|son açtığın|son açılan)( olan)? )?(uygulamayı|uygulamasını) kapat")) return onPlandakiniKapat();
             if (s.matches("ana ekrana (dön|git)")) {
                 ac(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME));
                 return "-";
@@ -699,13 +698,6 @@ final class Komutlar {
         if (e == null) return erisimIste();
         e.kapat(paket, ad);
         return ad + " kapatılıyor.";
-    }
-
-    private String anaEkran() {
-        ErisimServisi e = ErisimServisi.ornek;
-        if (e == null) return erisimIste();
-        return e.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
-                ? "Uygulamayı kapattım, ana ekrandasınız." : "Ana ekrana dönemedim.";
     }
 
     private String onPlandakiniKapat() throws Exception {

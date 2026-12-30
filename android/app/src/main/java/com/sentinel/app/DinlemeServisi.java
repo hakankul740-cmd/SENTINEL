@@ -35,8 +35,6 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 import org.vosk.Model;
 import org.vosk.Recognizer;
-import org.vosk.android.RecognitionListener;
-import org.vosk.android.SpeechService;
 import org.vosk.android.StorageService;
 
 import java.io.BufferedReader;
@@ -53,7 +51,7 @@ import java.util.Locale;
 import java.util.Scanner;
 
 /** Arka planda uyandırma kelimesini bekler. Ses tanıma telefonda, internetsiz yapılır. */
-public class DinlemeServisi extends Service implements RecognitionListener {
+public class DinlemeServisi extends Service implements Mikrofon.Dinleyen {
     static final String DURDUR = "durdur";
     static final String BEKLET = "beklet";
     static final String DEVAM = "devam";
@@ -64,7 +62,8 @@ public class DinlemeServisi extends Service implements RecognitionListener {
 
     private final Handler ana = new Handler(Looper.getMainLooper());
     private Model model;
-    private SpeechService dinleyici;
+    private Mikrofon dinleyici;
+    private boolean cozuluyor; // söylenen ses yazıya çevriliyor
     private TextToSpeech tts;
     private Komutlar komutlar;
     private long komutSuresi; // bu ana kadar söylenen söz komut sayılır
@@ -235,8 +234,7 @@ public class DinlemeServisi extends Service implements RecognitionListener {
         try {
             if (tanima == null) tanima = new Recognizer(model, 16000f);
             tanima.reset();
-            dinleyici = new SpeechService(tanima, 16000f);
-            dinleyici.startListening(this);
+            dinleyici = new Mikrofon(tanima, this);
         } catch (Exception e) {
             mikrofonKapat();
             bildirimGoster("Mikrofon açılamadı, yeniden denenecek.");
@@ -246,8 +244,7 @@ public class DinlemeServisi extends Service implements RecognitionListener {
 
     private void mikrofonKapat() {
         if (dinleyici == null) return;
-        dinleyici.stop();
-        dinleyici.shutdown();
+        dinleyici.kapat();
         dinleyici = null;
     }
 
@@ -304,28 +301,93 @@ public class DinlemeServisi extends Service implements RecognitionListener {
         }
     }
 
+    // Hemen yapılabilecek kısa komutlar için internete sorulmaz
+    private static final String KESIN = "(saat kaç|feneri (aç|kapat)|pil kaç|sesi (aç|kıs)|geri|ana ekrana dön|evet|hayır|iptal)";
+
     @Override
-    public void onResult(String json) {
-        if (bitti || bekletildi || konusuyor) return;
-        String soz;
-        try {
-            soz = new JSONObject(json).optString("text").trim();
-        } catch (Exception e) {
-            return;
-        }
-        if (soz.isEmpty()) return;
+    public void duyuldu(String soz, byte[] ses) {
+        if (bitti || bekletildi || konusuyor || cozuluyor) return;
         bildirimGoster("Duydum: " + soz);
         bipCalindi = false;
         String komut = uyandirmadanSonra(soz);
-        if (komut != null) {
-            if (komut.isEmpty()) {
-                komutSuresi = System.currentTimeMillis() + 10000;
-                soyle("Efendim?");
-            } else {
-                isle(komut);
+        if (komut != null && komut.isEmpty()) {
+            komutSuresi = System.currentTimeMillis() + 10000;
+            soyle("Efendim?");
+            return;
+        }
+        if (komut == null) {
+            if (System.currentTimeMillis() >= komutSuresi) return;
+            komut = soz;
+        }
+        if (komut.matches(KESIN)) {
+            isle(komut);
+            return;
+        }
+        // Küçük model yabancı adları duyamıyor: sesin kendisini yazıya çevirt
+        String tahmin = komut;
+        cozuluyor = true;
+        komutSuresi = 0;
+        bildirimGoster("Anlıyorum...");
+        new Thread(() -> {
+            String yazi = yaziyaCevir(ses);
+            ana.post(() -> {
+                cozuluyor = false;
+                if (bitti) return;
+                String son = tahmin;
+                if (yazi != null) {
+                    String sonrasi = uyandirmadanSonra(yazi);
+                    son = sonrasi != null ? sonrasi : yazi;
+                }
+                if (son.isEmpty()) {
+                    komutSuresi = System.currentTimeMillis() + 10000;
+                    soyle("Efendim?");
+                } else {
+                    bildirimGoster("Duydum: " + son);
+                    isle(son);
+                }
+            });
+        }).start();
+    }
+
+    /** Başarısız olursa null; o zaman telefondaki tanımanın sonucu kullanılır. */
+    private String yaziyaCevir(byte[] wav) {
+        String key = Kasa.al(this, "key");
+        if (key.isEmpty()) return null;
+        HttpURLConnection h = null;
+        try {
+            JSONArray parcalar = new JSONArray()
+                    .put(new JSONObject().put("inlineData", new JSONObject().put("mimeType", "audio/wav")
+                            .put("data", Base64.encodeToString(wav, Base64.NO_WRAP))))
+                    .put(new JSONObject().put("text", "Bu Türkçe bir sesli telefon komutu. Duyduğunu aynen yaz. "
+                            + "Uygulama adlarını doğru yazımıyla yaz (Facebook, YouTube, WhatsApp, Instagram). "
+                            + "Cevap verme, yalnızca söylenen sözü yaz. Söz yoksa boş bırak."));
+            JSONObject govde = new JSONObject()
+                    .put("contents", new JSONArray().put(new JSONObject().put("parts", parcalar)))
+                    .put("generationConfig", new JSONObject().put("maxOutputTokens", 100));
+            h = (HttpURLConnection) new URL("https://generativelanguage.googleapis.com/v1beta/models/"
+                    + "gemini-3.5-flash-lite:generateContent").openConnection();
+            h.setConnectTimeout(4000);
+            h.setReadTimeout(6000);
+            h.setRequestMethod("POST");
+            h.setRequestProperty("Content-Type", "application/json");
+            h.setRequestProperty("x-goog-api-key", key);
+            h.setDoOutput(true);
+            try (OutputStream o = h.getOutputStream()) {
+                o.write(govde.toString().getBytes(StandardCharsets.UTF_8));
             }
-        } else if (System.currentTimeMillis() < komutSuresi) {
-            isle(soz);
+            if (h.getResponseCode() != 200) return null;
+            String yanit;
+            try (InputStream in = h.getInputStream()) {
+                yanit = new Scanner(in, "UTF-8").useDelimiter("\\A").next();
+            }
+            String yazi = new JSONObject(yanit).getJSONArray("candidates").getJSONObject(0)
+                    .getJSONObject("content").getJSONArray("parts").getJSONObject(0).optString("text").trim()
+                    .replaceAll("^[\"“]+|[\"”.!]+$", "");
+            return yazi.isEmpty() ? null : yazi;
+        } catch (Exception e) {
+            return null;
+        } finally {
+            if (h != null) h.disconnect();
         }
     }
 
@@ -414,11 +476,10 @@ public class DinlemeServisi extends Service implements RecognitionListener {
         sonMetin = metin;
         bekleyenSoz = 1;
         duraklat();
-        bildirimGoster("Cevap: " + metin);
         // Konuşma motoru bitti haberini vermezse dinleme takılı kalmasın
         ana.removeCallbacks(konusmaZamanAsimi);
         ana.postDelayed(konusmaZamanAsimi, 8000 + metin.length() * 120L);
-        sesAc();
+        bildirimGoster("Cevap (ses %" + sesAc() + (ttsHazir ? "" : ", Gemini sesi") + "): " + metin);
         odakIste();
         SharedPreferences a = getSharedPreferences(AYAR, MODE_PRIVATE);
         Bundle ses = new Bundle();
@@ -435,13 +496,14 @@ public class DinlemeServisi extends Service implements RecognitionListener {
         }
     }
 
-    // Medya sesi sıfırsa cevap duyulmaz
-    private void sesAc() {
+    // Medya sesi çok kısıksa cevap duyulmaz
+    private int sesAc() {
         AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
-        if (am.getStreamVolume(AudioManager.STREAM_MUSIC) == 0) {
-            am.setStreamVolume(AudioManager.STREAM_MUSIC,
-                    am.getStreamMaxVolume(AudioManager.STREAM_MUSIC) / 3, 0);
+        int enCok = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
+        if (am.getStreamVolume(AudioManager.STREAM_MUSIC) < enCok / 3) {
+            am.setStreamVolume(AudioManager.STREAM_MUSIC, enCok / 2, 0);
         }
+        return am.getStreamVolume(AudioManager.STREAM_MUSIC) * 100 / enCok;
     }
 
     /** Telefonun konuşma motoru ses vermezse Gemini sesiyle okur, motoru da yeniden kurar. */
@@ -712,29 +774,20 @@ public class DinlemeServisi extends Service implements RecognitionListener {
     }
 
     @Override
-    public void onPartialResult(String json) {
-        if (bitti || bekletildi || konusuyor || bipCalindi) return;
-        try {
-            if (uyandirmadanSonra(new JSONObject(json).optString("partial").trim()) != null) {
-                bipCalindi = true;
-                bip();
-                bildirimGoster("Sizi duydum...");
-            }
-        } catch (Exception ignored) {
+    public void kismi(String soz) {
+        if (bitti || bekletildi || konusuyor || cozuluyor || bipCalindi) return;
+        if (uyandirmadanSonra(soz) != null) {
+            bipCalindi = true;
+            bip();
+            bildirimGoster("Sizi duydum...");
         }
     }
 
     @Override
-    public void onFinalResult(String json) {
-    }
-
-    @Override
-    public void onError(Exception e) {
-        bildirimGoster("Dinleme durdu: " + e.getMessage());
-    }
-
-    @Override
-    public void onTimeout() {
+    public void hata() {
+        mikrofonKapat();
+        bildirimGoster("Mikrofon kesildi, yeniden açılıyor.");
+        ana.postDelayed(mikrofonAc, 3000);
     }
 
     @Override
