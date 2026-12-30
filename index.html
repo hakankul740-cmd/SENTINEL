@@ -1390,21 +1390,22 @@ window.addEventListener('DOMContentLoaded', function() {
         else AndroidSes.konus(c, a.speechRate || 1, a.voicePitch || 1);
       };
       var sonucu;
+      var kisa = function (g, m) { return /flash-lite/.test(m) ? Object.assign({}, g, { generationConfig: { maxOutputTokens: 300 } }) : g; };
       for (var i = 0; i < modeller.length; i++) {
         try {
           var not = '\nŞu an: ' + new Date().toLocaleString('tr-TR') + '.';
           var ek = function (t) { return Object.assign({}, govde, { systemInstruction: { parts: [{ text: govde.systemInstruction.parts[0].text + not + t }] } }); };
           var aramasiz = ek(' İnternette arama yapamıyorsun, güncel bilgi uydurma.');
           if (!guncel) {
-            sonucu = await akis(modeller[i], a.geminiKey, aramasiz, cumleOku);
+            sonucu = await akis(modeller[i], a.geminiKey, kisa(aramasiz, modeller[i]), cumleOku);
           } else {
             try {
               var aramali = ek(' Güncel bilgiler için internette ara.');
               aramali.tools = [{ google_search: {} }];
-              sonucu = await akis(modeller[i], a.geminiKey, aramali, cumleOku);
+              sonucu = await akis(modeller[i], a.geminiKey, kisa(aramali, modeller[i]), cumleOku);
             } catch (h) {
               if (/API key/i.test(h.message) || soylendi) throw h;
-              sonucu = await akis(modeller[i], a.geminiKey, aramasiz, cumleOku);
+              sonucu = await akis(modeller[i], a.geminiKey, kisa(aramasiz, modeller[i]), cumleOku);
             }
           }
           break;

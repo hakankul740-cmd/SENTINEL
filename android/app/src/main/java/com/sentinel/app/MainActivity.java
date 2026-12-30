@@ -91,6 +91,12 @@ public class MainActivity extends Activity {
                 .build();
 
         web.addJavascriptInterface(new Object() {
+            /** Canlı kamera mikrofonu kullanırken arka plan dinleyicisi bekler. */
+            @JavascriptInterface
+            public void dinlemeBeklet(boolean beklet) {
+                runOnUiThread(() -> servise(beklet ? DinlemeServisi.BEKLET : DinlemeServisi.DEVAM));
+            }
+
             @JavascriptInterface
             public void ekranAcik(boolean acik) {
                 runOnUiThread(() -> web.setKeepScreenOn(acik));
@@ -353,14 +359,17 @@ public class MainActivity extends Activity {
             @Override
             public void onPermissionRequest(PermissionRequest r) {
                 runOnUiThread(() -> {
-                    if (!HOST.equals(r.getOrigin().getHost())
-                            || !Arrays.asList(r.getResources()).contains(PermissionRequest.RESOURCE_VIDEO_CAPTURE)) {
+                    List<String> istenen = Arrays.asList(r.getResources());
+                    boolean goruntu = istenen.contains(PermissionRequest.RESOURCE_VIDEO_CAPTURE);
+                    boolean ses = istenen.contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE);
+                    String izin = goruntu ? Manifest.permission.CAMERA : Manifest.permission.RECORD_AUDIO;
+                    if (!HOST.equals(r.getOrigin().getHost()) || goruntu == ses) {
                         r.deny();
-                    } else if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
-                        r.grant(new String[]{PermissionRequest.RESOURCE_VIDEO_CAPTURE});
+                    } else if (checkSelfPermission(izin) == PackageManager.PERMISSION_GRANTED) {
+                        r.grant(r.getResources());
                     } else {
                         kameraTalebi = r;
-                        requestPermissions(new String[]{Manifest.permission.CAMERA}, KAMERA_ISTEGI);
+                        requestPermissions(new String[]{izin}, KAMERA_ISTEGI);
                     }
                 });
             }
@@ -491,7 +500,7 @@ public class MainActivity extends Activity {
         if ((istek == 3 || istek == 4) && mikrofonIzni()) dinlemeyiBaslat();
         if (istek == KAMERA_ISTEGI && kameraTalebi != null) {
             if (sonuc.length > 0 && sonuc[0] == PackageManager.PERMISSION_GRANTED) {
-                kameraTalebi.grant(new String[]{PermissionRequest.RESOURCE_VIDEO_CAPTURE});
+                kameraTalebi.grant(kameraTalebi.getResources());
             } else {
                 kameraTalebi.deny();
             }

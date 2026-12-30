@@ -653,6 +653,7 @@ public class DinlemeServisi extends Service implements RecognitionListener {
             JSONObject govde = new JSONObject()
                     .put("systemInstruction", parca(talimat))
                     .put("contents", new JSONArray().put(parca(soz).put("role", "user")));
+            if (ad.contains("flash-lite")) govde.put("generationConfig", new JSONObject().put("maxOutputTokens", 300));
             if (arama) govde.put("tools", new JSONArray().put(new JSONObject().put("google_search", new JSONObject())));
             h = (HttpURLConnection) new URL("https://generativelanguage.googleapis.com/v1beta/models/"
                     + ad + ":streamGenerateContent?alt=sse").openConnection();

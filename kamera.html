@@ -11,6 +11,7 @@ header{display:flex;align-items:center;gap:12px;font-size:21px;font-weight:800;m
 header a{color:#eaf8ff;text-decoration:none;font-size:30px;padding:0 8px}
 em{font-style:normal;color:#35e6ff}
 video{display:block;width:100%;height:55vh;object-fit:cover;background:#000;border:1px solid #1f5f9f;border-radius:16px}
+#mod{font-size:12px;letter-spacing:2px;color:#35f2a5;padding-top:8px}
 #yazi{min-height:70px;padding:12px 4px;line-height:1.4}
 button{width:100%;border:0;border-radius:30px;padding:14px;margin-top:8px;font-size:16px;font-weight:700;color:#fff;background:linear-gradient(90deg,#1666e8,#14b8d8)}
 </style>
@@ -19,6 +20,7 @@ button{width:100%;border:0;border-radius:30px;padding:14px;margin-top:8px;font-s
 <header><a href="index.html">‹</a><div>SENTINEL <em>CANLI TARAMA</em></div></header>
 <video id="v" autoplay playsinline muted></video>
 <div id="yazi">Kamera açılıyor...</div>
+<div id="mod"></div>
 <button id="sor">🎤 Gördüğün hakkında sor</button>
 <button id="dur">⏸ Duraklat</button>
 <script>
@@ -26,6 +28,163 @@ var S = window.AndroidSes;
 var v = document.getElementById('v'), yazi = document.getElementById('yazi'), dur = document.getElementById('dur');
 var akis = null, zaman = null, mesgul = false, aciliyor = false, nesil = 0, deneme = 0, soruBekliyor = '', durdu = false, onceki = '', sayac = 0;
 var SINIR = 60; // Gemini kotası dolmasın diye otomatik anlatım bir süre sonra durur
+
+var TALIMAT = 'Sen gerçek zamanlı bir görsel asistansın, adın Sentinel. Kameradan gelen görüntüyü en fazla 1-2 kısa, net ve doğal Türkçe cümleyle açıkla. Gereksiz giriş cümleleri kullanma. Kullanıcıya Efendim diye hitap et.';
+
+// ===== Canlı bağlantı (Gemini Live): ses ve görüntü kesintisiz gider, cevap ses olarak gelir =====
+var MODELLER = ['gemini-live-1', 'gemini-4-live'];
+var soket = null, hazir = false, canli = false, canliKapali = false, modelNo = 0, kurtarma = 0;
+var mikrofon = null, girisCtx = null, cikisCtx = null, kaynaklar = [], calmaSonu = 0, turSuruyor = false;
+var kareZamani = null, oncekiIz = null, sonKonusma = 0, sonAnlatim = 0, baslangic = 0, duyulan = '', soylenen = '';
+
+function mod(t) { document.getElementById('mod').textContent = t; }
+function b64(u8) {
+  var s = '';
+  for (var i = 0; i < u8.length; i += 8192) s += String.fromCharCode.apply(null, u8.subarray(i, i + 8192));
+  return btoa(s);
+}
+function gonder(o) { if (soket && soket.readyState === 1) soket.send(JSON.stringify(o)); }
+function konusuyor() { return cikisCtx && cikisCtx.currentTime < calmaSonu + 0.3; }
+function sustur() {
+  kaynaklar.forEach(function (k) { try { k.stop(); } catch (e) {} });
+  kaynaklar = []; calmaSonu = 0;
+}
+function cal(veri, tur) {
+  var ikili = atob(veri), n = ikili.length >> 1, hz = Number((/rate=(\d+)/.exec(tur || '') || [])[1]) || 24000;
+  var tampon = cikisCtx.createBuffer(1, n, hz), k = tampon.getChannelData(0);
+  for (var i = 0; i < n; i++) {
+    var x = ikili.charCodeAt(2 * i) | (ikili.charCodeAt(2 * i + 1) << 8);
+    k[i] = (x > 32767 ? x - 65536 : x) / 32768;
+  }
+  var kaynak = cikisCtx.createBufferSource(), ses = cikisCtx.createGain();
+  kaynak.buffer = tampon;
+  ses.gain.value = S && S.gece() ? 0.4 : 1;
+  kaynak.connect(ses); ses.connect(cikisCtx.destination);
+  calmaSonu = Math.max(calmaSonu, cikisCtx.currentTime + 0.05);
+  kaynak.start(calmaSonu);
+  calmaSonu += tampon.duration;
+  kaynaklar.push(kaynak);
+  kaynak.onended = function () { kaynaklar = kaynaklar.filter(function (x) { return x !== kaynak; }); };
+}
+
+async function canliBaslat() {
+  var key = (ayar().geminiKey || '').replace(/[^A-Za-z0-9._-]/g, '');
+  if (!key || canliKapali || soket) return false;
+  var no = nesil;
+  try {
+    var m = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1 } });
+    if (no !== nesil) { m.getTracks().forEach(function (t) { t.stop(); }); return true; }
+    mikrofon = m;
+  } catch (e) { return false; }
+  canli = true;
+  clearTimeout(zaman);
+  if (S) S.dinlemeBeklet(true); // "Nöbetçi" dinleyicisi mikrofonu bıraksın
+  mod('CANLI BAĞLANTI KURULUYOR...');
+  cikisCtx = new AudioContext();
+  var ws = soket = new WebSocket('wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=' + key);
+  var bekci = setTimeout(function () { if (!hazir) ws.close(); }, 7000);
+  ws.onopen = function () {
+    gonder({ setup: {
+      model: 'models/' + MODELLER[modelNo],
+      generationConfig: { responseModalities: ['AUDIO'],
+        speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: (S && S.ses()) || 'Kore' } } } },
+      systemInstruction: { parts: [{ text: TALIMAT }] },
+      inputAudioTranscription: {}, outputAudioTranscription: {}
+    } });
+  };
+  ws.onmessage = async function (olay) {
+    var j = JSON.parse(typeof olay.data === 'string' ? olay.data : await olay.data.text());
+    if (ws !== soket) return;
+    if (j.setupComplete) { clearTimeout(bekci); hazir = true; akisBaslat(); return; }
+    var c = j.serverContent;
+    if (!c) return;
+    if (c.interrupted) sustur();
+    if (c.inputTranscription) {
+      duyulan += c.inputTranscription.text || '';
+      sonKonusma = Date.now();
+      yazi.textContent = 'Duydum: ' + duyulan;
+      if (/(kamerayı|taramayı) (kapat|bitir|durdur)/i.test(duyulan)) location.href = 'index.html';
+    }
+    if (c.outputTranscription) { soylenen += c.outputTranscription.text || ''; yazi.textContent = soylenen; }
+    ((c.modelTurn && c.modelTurn.parts) || []).forEach(function (p) {
+      if (p.inlineData) { turSuruyor = true; cal(p.inlineData.data, p.inlineData.mimeType); }
+    });
+    if (c.turnComplete) { turSuruyor = false; duyulan = ''; soylenen = ''; sonAnlatim = Date.now(); }
+  };
+  ws.onclose = function () {
+    clearTimeout(bekci);
+    if (ws !== soket) return; // biz kapattık
+    var calisti = hazir;
+    canliBirak();
+    if (calisti && ++kurtarma <= 3) setTimeout(canliBaslat, 500);
+    else if (!calisti && ++modelNo < MODELLER.length) canliBaslat();
+    else { // Live kullanılamıyor: fotoğraf karesiyle devam et
+      canliKapali = true;
+      mod('HIZLI MOD (canlı bağlantı kurulamadı)');
+      planla(200);
+    }
+  };
+  return true;
+}
+
+function akisBaslat() {
+  mod('● CANLI: konuşabilirsiniz');
+  yazi.textContent = 'Bakıyorum...';
+  baslangic = baslangic || Date.now();
+  sonKonusma = Date.now(); sonAnlatim = 0; oncekiIz = null;
+  girisCtx = new AudioContext({ sampleRate: 16000 });
+  var giris = girisCtx.createMediaStreamSource(mikrofon), isle = girisCtx.createScriptProcessor(2048, 1, 1);
+  isle.onaudioprocess = function (e) {
+    if (!hazir || durdu || turSuruyor || konusuyor()) return; // kendi sesini duymasın
+    var f = e.inputBuffer.getChannelData(0), i16 = new Int16Array(f.length);
+    for (var i = 0; i < f.length; i++) i16[i] = Math.max(-1, Math.min(1, f[i])) * 32767;
+    gonder({ realtimeInput: { audio: { data: b64(new Uint8Array(i16.buffer)), mimeType: 'audio/pcm;rate=' + girisCtx.sampleRate } } });
+  };
+  giris.connect(isle); isle.connect(girisCtx.destination);
+  kareZamani = setInterval(kareGonder, 1000);
+  setTimeout(kareGonder, 200);
+}
+
+function kareGonder() {
+  if (!hazir || durdu || !akis || !v.videoWidth) return;
+  if (Date.now() - baslangic > 5 * 60000) {
+    duraklat(true); yazi.textContent = 'Kota ve pil için beş dakikada durdurdum. Devam için düğmeye basın.';
+    return;
+  }
+  gonder({ realtimeInput: { video: { data: kare(), mimeType: 'image/jpeg' } } });
+  // Sahne belirgin değiştiyse ve kimse konuşmuyorsa kendiliğinden anlatır
+  var t = document.createElement('canvas'); t.width = t.height = 16;
+  var x = t.getContext('2d'); x.drawImage(v, 0, 0, 16, 16);
+  var iz = x.getImageData(0, 0, 16, 16).data, fark = 0;
+  if (oncekiIz) for (var i = 0; i < iz.length; i += 4) fark += Math.abs(iz[i + 1] - oncekiIz[i + 1]);
+  var degisti = !oncekiIz || fark / 256 > 22;
+  if (degisti && !turSuruyor && !konusuyor() && Date.now() - sonKonusma > 3000 && Date.now() - sonAnlatim > 5000
+      || !sonAnlatim && !turSuruyor) {
+    oncekiIz = iz; sonAnlatim = Date.now();
+    gonder({ realtimeInput: { text: 'Şu an kamerada ne görüyorsun? Tek cümleyle söyle, yazı varsa oku.' } });
+  }
+}
+
+function canliBirak() {
+  var ws = soket;
+  soket = null; hazir = false; canli = false; turSuruyor = false;
+  clearInterval(kareZamani);
+  sustur();
+  if (ws) ws.close();
+  if (mikrofon) mikrofon.getTracks().forEach(function (t) { t.stop(); });
+  if (girisCtx) girisCtx.close();
+  if (cikisCtx) cikisCtx.close();
+  mikrofon = girisCtx = cikisCtx = null;
+  if (S) S.dinlemeBeklet(false);
+}
+
+function kare() {
+  var k = Math.min(1, 512 / Math.max(v.videoWidth, v.videoHeight));
+  var t = document.createElement('canvas');
+  t.width = v.videoWidth * k; t.height = v.videoHeight * k;
+  t.getContext('2d').drawImage(v, 0, 0, t.width, t.height);
+  return t.toDataURL('image/jpeg', 0.6).split(',')[1];
+}
 
 function ayar() {
   try { return JSON.parse(localStorage.getItem('gardiyan_settings_v1') || '{}'); } catch (e) { return {}; }
@@ -48,7 +207,7 @@ async function basla() {
     deneme = 0;
     if (S) S.ekranAcik(true);
     yazi.textContent = 'Bakıyorum...';
-    planla(500);
+    if (!(await canliBaslat())) { mod('HIZLI MOD'); planla(500); }
   } catch (e) {
     if (no !== nesil) return;
     yazi.textContent = 'Kamera açılamadı (' + e.name + '). Kamera iznini kontrol edin.';
@@ -64,13 +223,14 @@ function birak() {
   nesil++;
   aciliyor = false;
   clearTimeout(zaman);
+  canliBirak();
   if (akis) akis.getTracks().forEach(function (t) { t.onended = null; t.stop(); });
   akis = null;
   if (S) S.ekranAcik(false);
 }
 function planla(ms) {
   clearTimeout(zaman);
-  if (!durdu || soruBekliyor) zaman = setTimeout(otomatik, ms);
+  if (!canli && (!durdu || soruBekliyor)) zaman = setTimeout(otomatik, ms);
 }
 function otomatik() {
   if (!akis) return;
@@ -85,35 +245,55 @@ function otomatik() {
   bak('').then(function (bekle) { planla(bekle || 2500); });
 }
 
-async function bak(soru) {
-  if (!akis || !v.videoWidth) return;
+async function bak(soru, hazirKare) {
+  if (!hazirKare && (!akis || !v.videoWidth)) return;
   var a = ayar();
   var key = (a.geminiKey || '').replace(/[^A-Za-z0-9._-]/g, '');
   if (!key) { duraklat(true); return soyle('Önce ayarlardan Gemini anahtarını kaydedin.'); }
   mesgul = true;
-  var k = Math.min(1, 512 / Math.max(v.videoWidth, v.videoHeight));
-  var t = document.createElement('canvas');
-  t.width = v.videoWidth * k; t.height = v.videoHeight * k;
-  t.getContext('2d').drawImage(v, 0, 0, t.width, t.height);
-  var istem = 'Türkçe, kısa ve doğal konuş, markdown kullanma. Bu canlı kamera görüntüsü. ' + (soru
-    ? 'Soru: ' + soru
-    : 'Ne gördüğünü tek cümleyle söyle, yazı varsa oku. Öncekiyle aynı sahneyse yalnızca AYNI yaz. Önceki: ' + onceki);
+  var veri = hazirKare || kare();
+  var istem = soru ? 'Soru: ' + soru
+    : 'Ne gördüğünü tek cümleyle söyle, yazı varsa oku. Öncekiyle aynı sahneyse yalnızca AYNI yaz. Önceki: ' + onceki;
   var modeller = ['gemini-3.5-flash-lite', a.geminiModel || 'gemini-helium', 'gemini-3.8-flash'], hata = '', kota = false;
   for (var i = 0; i < modeller.length; i++) {
+    var soylendi = 0;
     try {
-      var r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + modeller[i] + ':generateContent', {
+      var govde = { systemInstruction: { parts: [{ text: TALIMAT }] },
+        contents: [{ parts: [{ inlineData: { mimeType: 'image/jpeg', data: veri } }, { text: istem }] }] };
+      if (/flash-lite/.test(modeller[i])) govde.generationConfig = { maxOutputTokens: 200 };
+      var r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + modeller[i] + ':streamGenerateContent?alt=sse', {
         method: 'POST', signal: AbortSignal.timeout(20000),
-        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
-        body: JSON.stringify({ contents: [{ parts: [
-          { inlineData: { mimeType: 'image/jpeg', data: t.toDataURL('image/jpeg', 0.6).split(',')[1] } }, { text: istem } ] }] })
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify(govde)
       });
-      var j = await r.json();
       if (!r.ok) { hata = 'Hata ' + r.status; kota = r.status === 429; continue; }
-      var metin = j.candidates[0].content.parts.map(function (p) { return p.thought ? '' : p.text || ''; }).join('').trim();
+      var okuyucu = r.body.getReader(), coz = new TextDecoder(), tampon = '', metin = '', okunan = 0;
+      var oku = function (c) {
+        if (!c || !akis && !hazirKare) return;
+        yazi.textContent = metin;
+        if (!S) return;
+        if (soylendi++) S.konusEkle(c); else S.konus(c, 1, 1);
+      };
+      for (;;) {
+        var p = await okuyucu.read();
+        if (p.done) break;
+        tampon += coz.decode(p.value, { stream: true });
+        var satirlar = tampon.split('\n');
+        tampon = satirlar.pop();
+        satirlar.forEach(function (satir) {
+          if (satir.indexOf('data:') !== 0) return;
+          var aday = (JSON.parse(satir.slice(5)).candidates || [])[0] || {};
+          ((aday.content && aday.content.parts) || []).forEach(function (x) { if (x.text && !x.thought) metin += x.text; });
+        });
+        var m = metin.length >= 6 && /^[\s\S]*[.!?…](?=\s)/.exec(metin.slice(okunan));
+        if (m) { okunan += m[0].length; oku(m[0].trim()); }
+      }
       hata = '';
-      if (akis && metin && !/^AYNI\b/i.test(metin)) { if (!soru) onceki = metin; soyle(metin); }
+      if (!/^\s*AYNI\b/i.test(metin)) {
+        if (!soru) onceki = metin.trim();
+        oku(metin.slice(okunan).trim());
+      }
       break;
-    } catch (e) { hata = 'Bağlantı kurulamadı'; }
+    } catch (e) { hata = 'Bağlantı kurulamadı'; if (soylendi) break; }
   }
   mesgul = false;
   if (!hata) return 0;
@@ -128,12 +308,15 @@ async function bak(soru) {
 function duraklat(d) {
   durdu = d;
   dur.textContent = d ? '▶ Devam et' : '⏸ Duraklat';
-  if (d) clearTimeout(zaman); else { sayac = 0; planla(500); }
+  if (d) { clearTimeout(zaman); sustur(); } else { sayac = 0; baslangic = Date.now(); planla(500); }
 }
 dur.onclick = function () { if (S) S.sus(); duraklat(!durdu); };
 document.getElementById('sor').onclick = function () {
+  // Canlı modda düğme konuşmayı keser; doğrudan söz söylenebilir
+  if (canli) { sustur(); turSuruyor = false; if (durdu) duraklat(false); yazi.textContent = 'Dinliyorum, sorun.'; return; }
   if (!S) return;
   var onceDurdu = durdu;
+  var hazirKare = akis && v.videoWidth ? kare() : null; // soru anındaki görüntü hazır beklesin
   duraklat(true);
   window.__ses = {
     onerror: function () { duraklat(onceDurdu); },
@@ -141,9 +324,8 @@ document.getElementById('sor').onclick = function () {
       var soz = e.results[0][0].transcript;
       if (/kapat|çık/i.test(soz)) { location.href = 'index.html'; return; }
       yazi.textContent = 'Bakıyorum...';
-      soruBekliyor = soz;
-      durdu = onceDurdu;
-      planla(100);
+      if (!hazirKare) { soruBekliyor = soz; durdu = onceDurdu; planla(100); return; }
+      bak(soz, hazirKare).then(function () { duraklat(onceDurdu); });
     }
   };
   S.dinle();
