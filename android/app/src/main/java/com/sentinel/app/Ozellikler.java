@@ -73,6 +73,8 @@ final class Ozellikler {
         if (s.matches("(rahatsız etme|sessiz mod).* (aç|kapat)")) return rahatsizEtme(c, s.endsWith("aç"));
         if (s.matches("ekranı özetle|ekranda ne anlatıyor")) return OZET + "ozet";
         if (s.matches(".*(yanıt|cevap) (taslağı.*|öner|hazırla|yaz)")) return OZET + "taslak";
+        String oto = Otomasyon.komut(c, s);
+        if (oto != null) return oto;
         String guvenlik = Guvenlik.komut(c, s);
         if (guvenlik != null) return guvenlik;
         String fiyat = fiyatKomutu(c, soz, s);

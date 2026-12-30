@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sentinel Canlı Kamera</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#030812;color:#eaf8ff;font-family:sans-serif;padding:14px}
+header{display:flex;align-items:center;gap:12px;font-size:21px;font-weight:800;margin-bottom:12px}
+header a{color:#eaf8ff;text-decoration:none;font-size:30px;padding:0 8px}
+em{font-style:normal;color:#35e6ff}
+video{display:block;width:100%;height:55vh;object-fit:cover;background:#000;border:1px solid #1f5f9f;border-radius:16px}
+#yazi{min-height:70px;padding:12px 4px;line-height:1.4}
+button{width:100%;border:0;border-radius:30px;padding:14px;margin-top:8px;font-size:16px;font-weight:700;color:#fff;background:linear-gradient(90deg,#1666e8,#14b8d8)}
+</style>
+</head>
+<body>
+<header><a href="index.html">‹</a><div>SENTINEL <em>CANLI TARAMA</em></div></header>
+<video id="v" autoplay playsinline muted></video>
+<div id="yazi">Kamera açılıyor...</div>
+<button id="sor">🎤 Gördüğün hakkında sor</button>
+<button id="dur">⏸ Duraklat</button>
+<script>
+var S = window.AndroidSes;
+var v = document.getElementById('v'), yazi = document.getElementById('yazi'), dur = document.getElementById('dur');
+var akis = null, zaman = null, mesgul = false, durdu = false, onceki = '', sayac = 0;
+var SINIR = 40; // Gemini kotası dolmasın diye otomatik anlatım bir süre sonra durur
+
+function ayar() {
+  try { return JSON.parse(localStorage.getItem('gardiyan_settings_v1') || '{}'); } catch (e) { return {}; }
+}
+function soyle(t) { yazi.textContent = t; if (S) S.konus(t, 1, 1); }
+
+async function basla() {
+  if (akis) return;
+  try {
+    akis = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
+    v.srcObject = akis;
+    yazi.textContent = 'Bakıyorum...';
+    planla(1500);
+  } catch (e) { yazi.textContent = 'Kamera açılamadı. Kamera iznini verin.'; }
+}
+function birak() {
+  clearTimeout(zaman);
+  if (akis) akis.getTracks().forEach(function (t) { t.stop(); });
+  akis = null;
+}
+function planla(ms) {
+  clearTimeout(zaman);
+  if (!durdu) zaman = setTimeout(otomatik, ms);
+}
+function otomatik() {
+  if (mesgul || (S && S.konusuyorMu())) return planla(1500);
+  if (++sayac > SINIR) { duraklat(true); return soyle('Otomatik anlatımı durdurdum. Devam için düğmeye basın.'); }
+  bak('').then(function () { planla(6000); });
+}
+
+async function bak(soru) {
+  if (!akis || !v.videoWidth) return;
+  var a = ayar();
+  var key = (a.geminiKey || '').replace(/[^A-Za-z0-9._-]/g, '');
+  if (!key) { duraklat(true); return soyle('Önce ayarlardan Gemini anahtarını kaydedin.'); }
+  mesgul = true;
+  var k = Math.min(1, 768 / Math.max(v.videoWidth, v.videoHeight));
+  var t = document.createElement('canvas');
+  t.width = v.videoWidth * k; t.height = v.videoHeight * k;
+  t.getContext('2d').drawImage(v, 0, 0, t.width, t.height);
+  var istem = 'Türkçe, kısa ve doğal konuş, markdown kullanma. Bu canlı kamera görüntüsü. ' + (soru
+    ? 'Soru: ' + soru
+    : 'Ne gördüğünü tek cümleyle söyle, yazı varsa oku. Öncekiyle aynı sahneyse yalnızca AYNI yaz. Önceki: ' + onceki);
+  var modeller = [a.geminiModel || 'gemini-helium', 'gemini-3.8-flash', 'gemini-3.5-flash-lite'], hata = '';
+  for (var i = 0; i < modeller.length; i++) {
+    try {
+      var r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + modeller[i] + ':generateContent', {
+        method: 'POST', signal: AbortSignal.timeout(20000),
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+        body: JSON.stringify({ contents: [{ parts: [
+          { inlineData: { mimeType: 'image/jpeg', data: t.toDataURL('image/jpeg', 0.7).split(',')[1] } }, { text: istem } ] }] })
+      });
+      var j = await r.json();
+      if (!r.ok) { hata = 'Hata ' + r.status; continue; }
+      var metin = j.candidates[0].content.parts.map(function (p) { return p.thought ? '' : p.text || ''; }).join('').trim();
+      hata = '';
+      if (akis && metin && !/^AYNI\b/i.test(metin)) { if (!soru) onceki = metin; soyle(metin); }
+      break;
+    } catch (e) { hata = 'Bağlantı kurulamadı'; }
+  }
+  if (hata) yazi.textContent = hata + '. Yeniden denenecek.';
+  mesgul = false;
+}
+
+function duraklat(d) {
+  durdu = d;
+  dur.textContent = d ? '▶ Devam et' : '⏸ Duraklat';
+  if (d) clearTimeout(zaman); else { sayac = 0; planla(500); }
+}
+dur.onclick = function () { if (S) S.sus(); duraklat(!durdu); };
+document.getElementById('sor').onclick = function () {
+  if (!S) return;
+  var onceDurdu = durdu;
+  duraklat(true);
+  window.__ses = {
+    onerror: function () { duraklat(onceDurdu); },
+    onresult: function (e) {
+      var soz = e.results[0][0].transcript;
+      if (/kapat|çık/i.test(soz)) { location.href = 'index.html'; return; }
+      yazi.textContent = 'Bakıyorum...';
+      setTimeout(function () { bak(soz).then(function () { duraklat(onceDurdu); }); }, 800);
+    }
+  };
+  S.dinle();
+};
+window.__durdur = birak;
+window.__devam = basla;
+window.addEventListener('pagehide', function () { birak(); if (S) S.sus(); });
+basla();
+</script>
+</body>
+</html>

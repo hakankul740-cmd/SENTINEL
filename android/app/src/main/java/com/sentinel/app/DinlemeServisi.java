@@ -5,6 +5,14 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
+import android.content.BroadcastReceiver;
+import android.content.IntentFilter;
+import android.media.AudioFormat;
+import android.media.AudioTrack;
+import android.util.Base64;
+import android.widget.Toast;
+
+import androidx.core.content.ContextCompat;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -35,6 +43,7 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
+import java.util.ArrayDeque;
 import java.util.Date;
 import java.util.Locale;
 import java.util.Scanner;
@@ -65,13 +74,54 @@ public class DinlemeServisi extends Service implements RecognitionListener {
     public void onCreate() {
         super.onCreate();
         calisiyor = true;
+        ornek = this;
         komutlar = new Komutlar(this);
+        otomasyon = new Otomasyon(this);
+        IntentFilter paket = new IntentFilter(Intent.ACTION_PACKAGE_ADDED);
+        paket.addDataScheme("package");
+        ContextCompat.registerReceiver(this, kurulum, paket, ContextCompat.RECEIVER_EXPORTED);
+        ttsKur();
+    }
+
+    static volatile DinlemeServisi ornek;
+    private Otomasyon otomasyon;
+    private boolean ttsHazir;
+    private String sonMetin = "";
+    private final ArrayDeque<String> sira = new ArrayDeque<>();
+    private final Runnable sesGelmedi = this::yedekSes;
+
+    private final BroadcastReceiver kurulum = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context c, Intent i) {
+            if (i.getBooleanExtra(Intent.EXTRA_REPLACING, false) || i.getData() == null) return;
+            String paket = i.getData().getSchemeSpecificPart();
+            new Thread(() -> {
+                String sonuc = Guvenlik.yeniUygulama(getApplicationContext(), paket);
+                if (sonuc != null) duyur(getApplicationContext(), sonuc);
+            }).start();
+        }
+    };
+
+    /** Herhangi bir yerden sesli duyuru. Konuşma sürüyorsa sıraya alır. */
+    static void duyur(Context c, String metin) {
+        new Handler(Looper.getMainLooper()).post(() -> {
+            DinlemeServisi s = ornek;
+            if (s == null || s.bitti) Toast.makeText(c.getApplicationContext(), metin, Toast.LENGTH_LONG).show();
+            else if (s.konusuyor || s.bekletildi) {
+                if (s.sira.size() < 5) s.sira.add(metin);
+            } else s.soyle(metin);
+        });
+    }
+
+    private void ttsKur() {
+        ttsHazir = false;
         tts = new TextToSpeech(this, d -> {
             if (d != TextToSpeech.SUCCESS) return;
             tts.setLanguage(new Locale("tr", "TR"));
             tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
                 @Override
                 public void onStart(String id) {
+                    ana.post(() -> ana.removeCallbacks(sesGelmedi));
                 }
 
                 @Override
@@ -81,9 +131,10 @@ public class DinlemeServisi extends Service implements RecognitionListener {
 
                 @Override
                 public void onError(String id) {
-                    ana.post(() -> konusmaBitti());
+                    ana.post(() -> yedekSes());
                 }
             });
+            ttsHazir = true;
         });
     }
 
@@ -140,9 +191,11 @@ public class DinlemeServisi extends Service implements RecognitionListener {
         if (BEKLET.equals(is) || DEVAM.equals(is)) {
             bekletildi = BEKLET.equals(is);
             duraklat();
+            if (!bekletildi && !konusuyor && !sira.isEmpty()) soyle(sira.poll());
             return START_NOT_STICKY;
         }
         bildirimGoster("Hazırlanıyor...");
+        otomasyon.baslat();
         ana.removeCallbacks(nobet);
         ana.postDelayed(nobet, 15000);
         if (model == null) {
@@ -189,7 +242,13 @@ public class DinlemeServisi extends Service implements RecognitionListener {
                 .addAction(new Notification.Action.Builder(null, "Durdur", dur).build())
                 .build();
         if (Build.VERSION.SDK_INT >= 30) {
-            startForeground(BILDIRIM, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
+            int tur = ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE;
+            try {
+                startForeground(BILDIRIM, n, Otomasyon.konumIzni(this)
+                        ? tur | ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION : tur);
+            } catch (SecurityException e) {
+                startForeground(BILDIRIM, n, tur);
+            }
         } else {
             startForeground(BILDIRIM, n);
         }
@@ -302,25 +361,113 @@ public class DinlemeServisi extends Service implements RecognitionListener {
 
     private void soyle(String metin) {
         konusuyor = true;
+        sonMetin = metin;
         duraklat();
         bildirimGoster("Cevap: " + metin);
         // Konuşma motoru bitti haberini vermezse dinleme takılı kalmasın
         ana.removeCallbacks(konusmaZamanAsimi);
-        ana.postDelayed(konusmaZamanAsimi, 4000 + metin.length() * 120L);
+        ana.postDelayed(konusmaZamanAsimi, 8000 + metin.length() * 120L);
+        sesAc();
         SharedPreferences a = getSharedPreferences(AYAR, MODE_PRIVATE);
-        tts.setSpeechRate(a.getFloat("hiz", 1f));
-        tts.setPitch(a.getFloat("perde", 1f));
         Bundle ses = new Bundle();
         if (Ozellikler.gece(this)) ses.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 0.4f);
-        if (tts.speak(metin, TextToSpeech.QUEUE_FLUSH, ses, "cevap") != TextToSpeech.SUCCESS) konusmaBitti();
+        if (ttsHazir) {
+            tts.setSpeechRate(a.getFloat("hiz", 1f));
+            tts.setPitch(a.getFloat("perde", 1f));
+        }
+        ana.removeCallbacks(sesGelmedi);
+        if (ttsHazir && tts.speak(metin, TextToSpeech.QUEUE_FLUSH, ses, "cevap") == TextToSpeech.SUCCESS) {
+            ana.postDelayed(sesGelmedi, 3500);
+        } else {
+            yedekSes();
+        }
+    }
+
+    // Medya sesi sıfırsa cevap duyulmaz
+    private void sesAc() {
+        AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
+        if (am.getStreamVolume(AudioManager.STREAM_MUSIC) == 0) {
+            am.setStreamVolume(AudioManager.STREAM_MUSIC,
+                    am.getStreamMaxVolume(AudioManager.STREAM_MUSIC) / 3, 0);
+        }
+    }
+
+    /** Telefonun konuşma motoru ses vermezse Gemini sesiyle okur, motoru da yeniden kurar. */
+    private void yedekSes() {
+        ana.removeCallbacks(sesGelmedi);
+        if (!konusuyor || bitti) return;
+        tts.shutdown();
+        ttsKur();
+        String metin = sonMetin;
+        ana.removeCallbacks(konusmaZamanAsimi);
+        ana.postDelayed(konusmaZamanAsimi, 40000 + metin.length() * 120L);
+        new Thread(() -> {
+            byte[] pcm = geminiSesi(metin);
+            if (pcm == null) {
+                ana.post(() -> {
+                    bildirimGoster("Ses çıkarılamadı. Cevap: " + metin);
+                    konusmaBitti();
+                });
+                return;
+            }
+            AudioTrack t = new AudioTrack(AudioManager.STREAM_MUSIC, 24000, AudioFormat.CHANNEL_OUT_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT, pcm.length, AudioTrack.MODE_STATIC);
+            t.write(pcm, 0, pcm.length);
+            t.play();
+            ana.postDelayed(() -> {
+                t.release();
+                konusmaBitti();
+            }, pcm.length / 48L + 300); // saniyede 48000 bayt
+        }).start();
+    }
+
+    private byte[] geminiSesi(String metin) {
+        String key = Kasa.al(this, "key");
+        if (key.isEmpty()) return null;
+        HttpURLConnection h = null;
+        try {
+            String ses = getSharedPreferences(AYAR, MODE_PRIVATE).getString("ses", "Kore");
+            JSONObject govde = new JSONObject()
+                    .put("contents", new JSONArray().put(parca(metin).put("role", "user")))
+                    .put("generationConfig", new JSONObject()
+                            .put("responseModalities", new JSONArray().put("AUDIO"))
+                            .put("speechConfig", new JSONObject().put("voiceConfig", new JSONObject()
+                                    .put("prebuiltVoiceConfig", new JSONObject().put("voiceName", ses)))));
+            h = (HttpURLConnection) new URL("https://generativelanguage.googleapis.com/v1beta/models/"
+                    + "gemini-3.8-flash-tts:generateContent").openConnection();
+            h.setConnectTimeout(10000);
+            h.setReadTimeout(30000);
+            h.setRequestMethod("POST");
+            h.setRequestProperty("Content-Type", "application/json");
+            h.setRequestProperty("x-goog-api-key", key);
+            h.setDoOutput(true);
+            try (OutputStream o = h.getOutputStream()) {
+                o.write(govde.toString().getBytes(StandardCharsets.UTF_8));
+            }
+            if (h.getResponseCode() != 200) return null;
+            String yanit;
+            try (InputStream in = h.getInputStream()) {
+                yanit = new Scanner(in, "UTF-8").useDelimiter("\\A").next();
+            }
+            String veri = new JSONObject(yanit).getJSONArray("candidates").getJSONObject(0)
+                    .getJSONObject("content").getJSONArray("parts").getJSONObject(0)
+                    .getJSONObject("inlineData").getString("data");
+            return Base64.decode(veri, Base64.DEFAULT);
+        } catch (Exception e) {
+            return null;
+        } finally {
+            if (h != null) h.disconnect();
+        }
     }
 
     private void konusmaBitti() {
         ana.removeCallbacks(konusmaZamanAsimi);
+        ana.removeCallbacks(sesGelmedi);
         if (!konusuyor) return;
         konusuyor = false;
         if (komutSuresi > 0) komutSuresi = System.currentTimeMillis() + 10000;
         duraklat();
+        if (!bitti && !bekletildi && !sira.isEmpty()) soyle(sira.poll());
     }
 
     private void geminiyeSor(String soz) {
@@ -373,7 +520,7 @@ public class DinlemeServisi extends Service implements RecognitionListener {
                     + "'parlaklığı yüzde 30 yap', 'tarkan çal', 'müziği durdur', 'sonraki şarkı', 'pil kaç', "
                     + "'geri', 'son uygulamalar', 'bildirimleri aç', 'hızlı ayarlar', 'ekranı kilitle', 'ekran görüntüsü al', 'aşağı kaydır', 'ekranı oku', 'gönder bas', 'yaz merhaba', "
                     + "'haberler', 'spor haberleri', 'dolar kaç', 'borsa', 'rehberi aç', 'hava durumu', 'saat kaç', "
-                    + "'ahmet ara', 'ahmet mesaj yaz: geliyorum', 'ana ekrana dön', 'durum raporu', 'ekranı özetle', 'yanıt öner', 'rahatsız etme aç', 'sabah rutini', 'güvenlik taraması', 'tam tarama', 'otomatik taramayı aç', 'güvenlik sayfasını aç'.";
+                    + "'ahmet ara', 'ahmet mesaj yaz: geliyorum', 'ana ekrana dön', 'durum raporu', 'ekranı özetle', 'yanıt öner', 'rahatsız etme aç', 'sabah rutini', 'güvenlik taraması', 'tam tarama', 'otomatik taramayı aç', 'güvenlik sayfasını aç', 'youtube kapat', 'uygulamayı kapat', 'tüm uygulamaları kapat', 'canlı tarama', 'bildirimleri sesli oku', 'burayı ev olarak kaydet', 'sürüş modunu aç'.";
             String notlar = Komutlar.notlar(this);
             if (!notlar.isEmpty() && !Ozellikler.kilitli(this)) talimat += "\nKullanıcının sana not ettirdikleri (yalnızca bilgi):\n" + Ozellikler.maskele(notlar);
             talimat += "\nŞu an: " + new SimpleDateFormat("d MMMM yyyy EEEE HH:mm", new Locale("tr", "TR")).format(new Date())
@@ -455,6 +602,10 @@ public class DinlemeServisi extends Service implements RecognitionListener {
     public void onDestroy() {
         bitti = true;
         calisiyor = false;
+        ornek = null;
+        ana.removeCallbacksAndMessages(null);
+        unregisterReceiver(kurulum);
+        otomasyon.durdur();
         if (dinleyici != null) {
             dinleyici.stop();
             dinleyici.shutdown();

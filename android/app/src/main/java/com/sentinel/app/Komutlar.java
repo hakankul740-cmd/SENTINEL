@@ -394,12 +394,13 @@ final class Komutlar {
 
     private String yap(String soz) {
         // "açar mısın", "açsana" gibi söylenişleri "aç" yap
-        String s = sade(soz).replaceFirst(" (açar mısın|açar mısınız|açabilir misin|açsana|açıver|aç bakalım|aç lütfen)$", " aç");
+        String s = sade(soz).replaceFirst(" (açar mısın|açar mısınız|açabilir misin|açsana|açıver|aç bakalım|aç lütfen)$", " aç")
+                .replaceFirst(" (kapatır mısın|kapatır mısınız|kapatabilir misin|kapatsana|kapatıver|kapat lütfen)$", " kapat");
         try {
             if (s.matches(".*\\bfener(i|ini)?\\b.*\\b(aç|yak|kapat|söndür)")) {
                 return fener(!s.matches(".*(kapat|söndür)"));
             }
-            if (s.matches("(tara|bunu tara)") || s.matches(".*\\bkamera(yla|dan| ile)\\b.*(tara|bak|oku|ne).*")) {
+            if (s.matches("(tara|bunu tara|canlı (kamera )?tara(ma)?( yap| başlat| aç)?|ne görüyorsun|canlı kamera( aç)?)") || s.matches(".*\\bkamera(yla|dan| ile)\\b.*(tara|bak|oku|ne).*")) {
                 return KAMERA;
             }
             String ekrandaki = ekran(soz, s);
@@ -428,7 +429,13 @@ final class Komutlar {
                 ac(new Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + s.replaceAll("[^+0-9]", ""))));
                 return "-";
             }
-            if (s.matches("(ana ekrana (dön|git)|uygulamayı kapat)")) {
+            if (s.matches("(tüm|bütün|açık) uygulamaları kapat|uygulamaların (hepsini|tümünü) kapat|hepsini kapat")) {
+                if (ErisimServisi.ornek == null) return erisimIste();
+                ErisimServisi.ornek.tumunuKapat();
+                return "Uygulamaları kapatıyorum.";
+            }
+            if (s.matches("((bu|son|açtığın|son açtığın) )?(uygulamayı|uygulamasını) kapat")) return onPlandakiniKapat();
+            if (s.matches("ana ekrana (dön|git)")) {
                 ac(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME));
                 return "-";
             }
@@ -674,6 +681,33 @@ final class Komutlar {
         return false;
     }
 
+    private String erisimIste() {
+        ac(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+        return "Uygulama kapatabilmem için Sentinel'in erişilebilirlik iznini açın.";
+    }
+
+    private String kapat(String paket, String ad) {
+        if (paket.equals(c.getPackageName()) || paket.contains("settings")) return "Bu uygulamayı kapatmıyorum.";
+        if (Ozellikler.kilitli(c)) return "Önce telefonun kilidini açın.";
+        ErisimServisi e = ErisimServisi.ornek;
+        if (e == null) return erisimIste();
+        e.kapat(paket, ad);
+        return ad + " kapatılıyor.";
+    }
+
+    private String onPlandakiniKapat() throws Exception {
+        ErisimServisi e = ErisimServisi.ornek;
+        if (e == null) return erisimIste();
+        CharSequence on = e.paket();
+        String paket = on == null ? "" : on.toString();
+        PackageManager pm = c.getPackageManager();
+        if (paket.equals(c.getPackageName()) || pm.getLaunchIntentForPackage(paket) == null) {
+            paket = ayar().getString("son_uygulama", "");
+        }
+        if (paket.isEmpty()) return "Kapatılacak uygulamayı söyleyin. Örneğin: YouTube kapat.";
+        return kapat(paket, pm.getApplicationInfo(paket, 0).loadLabel(pm).toString());
+    }
+
     private String uygulama(String istenen, boolean acilsin) {
         String hedef = duz(istenen)
                 .replaceFirst("^(vatsap|watsap|votsap|vatsapp)", "whatsapp")
@@ -700,7 +734,8 @@ final class Komutlar {
             }
         }
         if (paket == null) return null; // bulunamazsa Gemini doğru adı tahmin etmeyi dener
-        if (!acilsin) return "Android başka uygulamaları kapatmama izin vermiyor. Son uygulamalar ekranından kapatabilirsiniz.";
+        if (!acilsin) return kapat(paket, ad);
+        ayar().edit().putString("son_uygulama", paket).apply();
         ac(pm.getLaunchIntentForPackage(paket));
         return "-";
     }

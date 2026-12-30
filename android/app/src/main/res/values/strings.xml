@@ -1,4 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="erisim_aciklama">Sentinel, sizin söylediğiniz komutla ekrandaki düğmelere basar, kaydırır, yazı yazar, ekranı okur, geri döner ve ekranı kilitler. Yalnızca komut verdiğinizde işlem yapar, şifre alanlarını okumaz.</string>
+    <string name="erisim_aciklama">Sentinel, sizin söylediğiniz komutla ekrandaki düğmelere basar, kaydırır, yazı yazar, ekranı okur, geri döner ve ekranı kilitler. Yalnızca komut verdiğinizde işlem yapar, şifre alanlarını okumaz. İstediğiniz uygulamayı durdurur; kurulum ekranı açılınca sizi sesli uyarır.</string>
 </resources>

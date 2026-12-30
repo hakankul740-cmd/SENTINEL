@@ -38,6 +38,21 @@ final class Guvenlik {
     private Guvenlik() {
     }
 
+    /** Yeni kurulan uygulamayı inceler. Arka plan iş parçacığında çağrılır. */
+    static String yeniUygulama(Context c, String paket) {
+        try {
+            PackageManager pm = c.getPackageManager();
+            ApplicationInfo a = pm.getApplicationInfo(paket, 0);
+            String ad = a.loadLabel(pm).toString();
+            JSONObject r = dosya(c, new File(a.sourceDir), ad, true);
+            return "yuksek".equals(r.optString("seviye"))
+                    ? "Dikkat, yeni kurulan " + ad + " riskli görünüyor. " + r.optString("aciklama")
+                    : ad + " kuruldu ve tarandı. Belirgin bir risk bulmadım.";
+        } catch (PackageManager.NameNotFoundException e) {
+            return null;
+        }
+    }
+
     private static SharedPreferences ayar(Context c) {
         return c.getSharedPreferences(DinlemeServisi.AYAR, Context.MODE_PRIVATE);
     }
@@ -62,7 +77,7 @@ final class Guvenlik {
         return null;
     }
 
-    private static String sayfaAc(Context c, String tur, String cevap) {
+    static String sayfaAc(Context c, String tur, String cevap) {
         c.startActivity(new Intent(c, MainActivity.class).setAction(SAYFA).putExtra("tur", tur)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP));
         return cevap;

@@ -4,7 +4,6 @@ import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
-import android.content.ClipData;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.ApplicationInfo;
@@ -16,15 +15,12 @@ import android.os.PowerManager;
 import android.provider.OpenableColumns;
 import android.os.Build;
 import android.provider.Settings;
-import android.graphics.Bitmap;
-import android.graphics.BitmapFactory;
 import android.net.Uri;
-import android.provider.MediaStore;
 import android.speech.tts.TextToSpeech;
-import android.util.Base64;
 import android.os.Bundle;
 import android.speech.RecognizerIntent;
 import android.webkit.JavascriptInterface;
+import android.webkit.PermissionRequest;
 import android.widget.Toast;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
@@ -33,31 +29,33 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 
-import androidx.core.content.FileProvider;
 import androidx.webkit.WebViewAssetLoader;
 
 import org.json.JSONException;
 import org.json.JSONObject;
 
-import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
 import java.util.Locale;
 import java.util.Scanner;
 
 public class MainActivity extends Activity {
     private static final String HOST = "appassets.androidplatform.net";
     private static final int SES_ISTEGI = 1;
-    private static final int FOTO_ISTEGI = 2;
+    private static final int KAMERA_ISTEGI = 8;
+    private static final int OTOMASYON_ISTEGI = 7;
     private static final int DUVAR_ISTEGI = 5;
     private static final int DOSYA_ISTEGI = 6;
     private TextToSpeech tts;
     private boolean ttsHazir;
-    private String fotoSorusu = "";
+    private Uri paylasilan;
+    private PermissionRequest kameraTalebi;
     private String kopru = "";
     private Komutlar komutlar;
     private boolean izinSorulduMu;
@@ -93,6 +91,50 @@ public class MainActivity extends Activity {
                 .build();
 
         web.addJavascriptInterface(new Object() {
+            @JavascriptInterface
+            public boolean konusuyorMu() {
+                return ttsHazir && tts.isSpeaking();
+            }
+
+            @JavascriptInterface
+            public void paylasilaniTara() {
+                runOnUiThread(() -> {
+                    if (paylasilan != null) dosyaIncele(paylasilan);
+                    paylasilan = null;
+                });
+            }
+
+            @JavascriptInterface
+            public boolean bildirimIzniVar() {
+                return BildirimServisi.izinVar(MainActivity.this);
+            }
+
+            @JavascriptInterface
+            public boolean bildirimOkuma() {
+                return BildirimServisi.acik(MainActivity.this);
+            }
+
+            @JavascriptInterface
+            public void bildirimOkumaAyarla(boolean ac) {
+                runOnUiThread(() -> BildirimServisi.ayarla(MainActivity.this, ac));
+            }
+
+            @JavascriptInterface
+            public void otomasyonIzni() {
+                runOnUiThread(() -> {
+                    List<String> izinler = new ArrayList<>();
+                    izinler.add(Manifest.permission.ACCESS_FINE_LOCATION);
+                    izinler.add(Manifest.permission.ACCESS_COARSE_LOCATION);
+                    if (Build.VERSION.SDK_INT >= 31) izinler.add(Manifest.permission.BLUETOOTH_CONNECT);
+                    requestPermissions(izinler.toArray(new String[0]), OTOMASYON_ISTEGI);
+                });
+            }
+
+            @JavascriptInterface
+            public String otomasyonDurumu() {
+                return Otomasyon.durum(MainActivity.this);
+            }
+
             @JavascriptInterface
             public void dinle() {
                 runOnUiThread(() -> sesDinle());
@@ -281,12 +323,27 @@ public class MainActivity extends Activity {
                     return Ozellikler.ozetle(MainActivity.this, sonuc.substring(Ozellikler.OZET.length()));
                 }
                 if (!Komutlar.KAMERA.equals(sonuc)) return sonuc;
-                runOnUiThread(() -> fotoCek(soz));
+                runOnUiThread(() -> kameraAc());
                 return "-";
             }
         }, "AndroidSes");
 
-        web.setWebChromeClient(new WebChromeClient()); // alert ve prompt pencereleri
+        web.setWebChromeClient(new WebChromeClient() { // alert, prompt ve canlı kamera
+            @Override
+            public void onPermissionRequest(PermissionRequest r) {
+                runOnUiThread(() -> {
+                    if (!HOST.equals(r.getOrigin().getHost())
+                            || !Arrays.asList(r.getResources()).contains(PermissionRequest.RESOURCE_VIDEO_CAPTURE)) {
+                        r.deny();
+                    } else if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+                        r.grant(new String[]{PermissionRequest.RESOURCE_VIDEO_CAPTURE});
+                    } else {
+                        kameraTalebi = r;
+                        requestPermissions(new String[]{Manifest.permission.CAMERA}, KAMERA_ISTEGI);
+                    }
+                });
+            }
+        });
         web.setWebViewClient(new WebViewClient() {
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
@@ -369,7 +426,7 @@ public class MainActivity extends Activity {
         if (DinlemeServisi.calisiyor) startService(new Intent(this, DinlemeServisi.class).setAction(is));
     }
 
-    // Arka plandan "kamerayla tara" denince
+    // Widget, güvenlik sayfası, paylaşım ve kamera istekleri
     private void gelenKomut() {
         if (SentinelWidget.DINLE.equals(getIntent().getAction())) { // widget mikrofonu
             getIntent().setAction(Intent.ACTION_MAIN);
@@ -383,10 +440,22 @@ public class MainActivity extends Activity {
             web.loadUrl("https://" + HOST + "/assets/guvenlik.html" + (tur == null || tur.isEmpty() ? "" : "#" + tur));
             return;
         }
-        String soz = getIntent().getStringExtra("komut");
-        if (soz == null) return;
+        if (Intent.ACTION_SEND.equals(getIntent().getAction())) { // "Paylaş" menüsünden gelen dosya
+            Uri u = getIntent().getParcelableExtra(Intent.EXTRA_STREAM);
+            getIntent().setAction(Intent.ACTION_MAIN);
+            // Yalnızca başka uygulamanın içerik adresi kabul edilir
+            if (u == null || !"content".equals(u.getScheme())
+                    || String.valueOf(u.getAuthority()).startsWith(getPackageName())) {
+                Toast.makeText(this, "Taranacak bir dosya paylaşılmadı.", Toast.LENGTH_LONG).show();
+                return;
+            }
+            paylasilan = u;
+            web.loadUrl("https://" + HOST + "/assets/guvenlik.html#paylas");
+            return;
+        }
+        if (getIntent().getStringExtra("komut") == null) return;
         getIntent().removeExtra("komut");
-        fotoCek(soz);
+        kameraAc();
     }
 
     @Override
@@ -399,6 +468,18 @@ public class MainActivity extends Activity {
     public void onRequestPermissionsResult(int istek, String[] izinler, int[] sonuc) {
         super.onRequestPermissionsResult(istek, izinler, sonuc);
         if ((istek == 3 || istek == 4) && mikrofonIzni()) dinlemeyiBaslat();
+        if (istek == KAMERA_ISTEGI && kameraTalebi != null) {
+            if (sonuc.length > 0 && sonuc[0] == PackageManager.PERMISSION_GRANTED) {
+                kameraTalebi.grant(new String[]{PermissionRequest.RESOURCE_VIDEO_CAPTURE});
+            } else {
+                kameraTalebi.deny();
+            }
+            kameraTalebi = null;
+        }
+        // Servis yeni izinle konum dinlemeye başlasın
+        if (istek == OTOMASYON_ISTEGI && DinlemeServisi.calisiyor) {
+            startForegroundService(new Intent(this, DinlemeServisi.class));
+        }
     }
 
     private void sesDinle() {
@@ -416,47 +497,13 @@ public class MainActivity extends Activity {
         }
     }
 
-    private File fotoDosyasi() {
-        return new File(getCacheDir(), "tarama.jpg");
-    }
-
-    private void fotoCek(String soru) {
-        fotoSorusu = soru;
-        Uri uri = FileProvider.getUriForFile(this, getPackageName() + ".dosya", fotoDosyasi());
-        Intent i = new Intent(MediaStore.ACTION_IMAGE_CAPTURE)
-                .putExtra(MediaStore.EXTRA_OUTPUT, uri)
-                .addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
-        i.setClipData(ClipData.newRawUri("", uri));
-        try {
-            startActivityForResult(i, FOTO_ISTEGI);
-        } catch (ActivityNotFoundException e) {
-            Toast.makeText(this, "Kamera uygulaması bulunamadı.", Toast.LENGTH_LONG).show();
-        }
-    }
-
-    private void fotoGonder() {
-        BitmapFactory.Options o = new BitmapFactory.Options();
-        o.inJustDecodeBounds = true;
-        BitmapFactory.decodeFile(fotoDosyasi().getPath(), o);
-        o.inSampleSize = 1;
-        while (Math.max(o.outWidth, o.outHeight) / o.inSampleSize > 1600) o.inSampleSize *= 2;
-        o.inJustDecodeBounds = false;
-        Bitmap foto = BitmapFactory.decodeFile(fotoDosyasi().getPath(), o);
-        if (foto == null) return;
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-        foto.compress(Bitmap.CompressFormat.JPEG, 80, out);
-        fotoDosyasi().delete();
-        String veri = Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP);
-        web.evaluateJavascript("window.__foto('" + veri + "'," + JSONObject.quote(fotoSorusu) + ");", null);
+    private void kameraAc() {
+        web.loadUrl("https://" + HOST + "/assets/kamera.html");
     }
 
     @Override
     protected void onActivityResult(int istek, int sonuc, Intent veri) {
         super.onActivityResult(istek, sonuc, veri);
-        if (istek == FOTO_ISTEGI) {
-            if (sonuc == RESULT_OK) fotoGonder();
-            return;
-        }
         if (istek == DUVAR_ISTEGI) {
             if (sonuc == RESULT_OK) GuvenlikDuvari.yenile(this);
             else Toast.makeText(this, "VPN izni verilmeden güvenlik duvarı çalışmaz.", Toast.LENGTH_LONG).show();
@@ -488,7 +535,7 @@ public class MainActivity extends Activity {
                 for (int n; (n = in.read(tampon)) > 0; ) out.write(tampon, 0, n);
                 out.close();
                 r = Guvenlik.dosya(this, kopya, ad, true);
-            } catch (IOException e) {
+            } catch (IOException | RuntimeException e) {
                 return;
             } finally {
                 kopya.delete();
@@ -520,6 +567,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onPause() {
         super.onPause();
+        web.evaluateJavascript("window.__durdur && window.__durdur()", null); // kamerayı bırak
         web.onPause(); // arka planda video sesi devam etmesin
     }
 
@@ -527,6 +575,7 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         web.onResume();
+        web.evaluateJavascript("window.__devam && window.__devam()", null);
         dinlemeyiBaslat();
         gelenKomut();
     }

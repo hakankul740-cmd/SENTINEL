@@ -32,6 +32,7 @@ input[type=password]{width:100%;margin-top:8px;padding:12px;border-radius:10px;b
 <img id="logo" src="guvenlik.jpg" alt="Sentinel AI">
 <div id="puan">–</div>
 <div id="durum">Henüz tarama yapılmadı</div>
+<button id="mik">🎤 Sesle Komut Ver</button><small id="duyulan"></small>
 <button id="tara">⚡ Hızlı Tarama</button>
 <button id="tam">🛡 Tam Tarama</button>
 <section><h3>ÖZEL TARAMA</h3>
@@ -53,6 +54,12 @@ input[type=password]{width:100%;margin-top:8px;padding:12px;border-radius:10px;b
 <section><h3>ZARARLI SİTE ENGELLEME</h3>
 <small>Bağlantı ayarlarında "Özel DNS" bölümüne şunu yazın: <b>security.cloudflare-dns.com</b></small>
 <button id="dns">Bağlantı ayarlarını aç</button></section>
+<section><h3>BİLDİRİMLERİ SESLİ OKU</h3>
+<label><input type="checkbox" id="bil"> Gelen bildirimleri oku</label>
+<small id="bilDurum"></small></section>
+<section><h3>KONUM VE ARAÇ OTOMASYONU</h3><small id="otoDurum"></small>
+<button id="otoIzin">Konum ve Bluetooth izni ver</button>
+<small>Komutlar: "burayı ev olarak kaydet", "burayı ofis olarak kaydet", "bu araç benim arabam", "sürüş modunu kapat".</small></section>
 <section><h3>ARKA PLAN</h3><button id="pil">Pil kısıtlamasını kaldır</button></section>
 <script>
 var S = window.AndroidSes;
@@ -122,9 +129,40 @@ el('sec').onclick = function () { S && S.dosyaSec(); };
 el('koru').onclick = function () { if (S) { S.korumaAc(); koruma(); } };
 el('vtKaydet').onclick = function () { if (S) { S.vtAnahtar(el('vt').value.trim()); el('vt').value = ''; el('vtKaydet').textContent = 'Kaydedildi'; } };
 el('pil').onclick = function () { S && S.pilMuafiyeti(); };
-window.addEventListener('focus', function () { if (S) koruma(); });
+function durumlar() {
+  var izin = S.bildirimIzniVar();
+  el('bil').checked = izin && S.bildirimOkuma();
+  el('bilDurum').textContent = izin ? 'İzin verildi. Arka plan dinleme açık olmalı.' : 'Kutuyu işaretleyin, açılan ekranda Sentinel\'e izin verin.';
+  el('otoDurum').textContent = S.otomasyonDurumu();
+}
+el('bil').onchange = function () { if (S) { S.bildirimOkumaAyarla(el('bil').checked); durumlar(); } };
+el('otoIzin').onclick = function () { S && S.otomasyonIzni(); };
+function sesli(t) { el('duyulan').textContent = t; S.konus(t, 1, 1); }
+el('mik').onclick = function () {
+  if (!S) return;
+  window.__ses = {
+    onerror: function () { el('duyulan').textContent = 'Duyamadım, tekrar deneyin.'; },
+    onresult: function (e) {
+      var soz = e.results[0][0].transcript, s = soz.toLocaleLowerCase('tr-TR');
+      el('duyulan').textContent = 'Duydum: ' + soz;
+      if (/tam tarama/.test(s)) return tara(true, true, true);
+      if (/(hızlı|güvenlik|virüs) tara|telefonu tara/.test(s)) return tara(true, true, false);
+      var c = S.komut(soz);
+      if (c === null || c === undefined) sesli('Bu komutu burada anlayamadım.');
+      else if (c !== '-') sesli(c);
+    }
+  };
+  S.dinle();
+};
+window.addEventListener('focus', function () { if (S) { koruma(); durumlar(); } });
+window.__devam = function () { if (S) durumlar(); };
 if (S) {
-  liste(); koruma();
+  liste(); koruma(); durumlar();
+  if (location.hash === '#paylas') {
+    el('dosya').textContent = 'Paylaşılan dosya inceleniyor...';
+    el('dosya').scrollIntoView();
+    S.paylasilaniTara();
+  }
   el('oto').checked = S.otoAcik();
   if (location.hash === '#tam') tara(true, true, true);
   if (location.hash === '#ozel') el('ozel').scrollIntoView();

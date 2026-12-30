@@ -59,34 +59,4 @@
     r.onresult({ results: [[{ transcript: metin }]] });
     if (window.__hedef === 'cmdInput') window.sendCmd();
   };
-
-  // Kamera fotoğrafını Gemini'ye yorumlat
-  window.__foto = async function (veri, soru) {
-    var a = ayar();
-    var key = (a.geminiKey || '').replace(/[^A-Za-z0-9._-]/g, '');
-    if (!key) return alert('Önce Ayarlar sayfasında Gemini API anahtarını kaydedin.');
-    soyle('Bakıyorum.');
-    var modeller = [a.geminiModel || 'gemini-helium', 'gemini-3.8-flash', 'gemini-3.5-flash-lite'];
-    var hata = '';
-    for (var i = 0; i < modeller.length; i++) {
-      try {
-        var r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + modeller[i] + ':generateContent', {
-          method: 'POST',
-          signal: AbortSignal.timeout(30000),
-          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
-          body: JSON.stringify({ contents: [{ parts: [
-            { inlineData: { mimeType: 'image/jpeg', data: veri } },
-            { text: 'Türkçe, kısa ve doğal konuş, markdown kullanma. Bu fotoğrafı tara: ne görüyorsun, yazı varsa oku. İstek: ' + soru }
-          ] }] })
-        });
-        var j = await r.json();
-        if (!r.ok) { hata = 'Hata ' + r.status + ': ' + (j.error && j.error.message); continue; }
-        var metin = j.candidates[0].content.parts.map(function (p) { return p.thought ? '' : p.text || ''; }).join('').trim();
-        soyle(metin);
-        if (a.autoSpeak !== false) alert(metin);
-        return;
-      } catch (e) { hata = e.message; }
-    }
-    alert(hata || 'Fotoğraf yorumlanamadı.');
-  };
 })();
