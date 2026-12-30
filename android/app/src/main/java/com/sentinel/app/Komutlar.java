@@ -434,7 +434,8 @@ final class Komutlar {
                 ErisimServisi.ornek.tumunuKapat();
                 return "Uygulamaları kapatıyorum.";
             }
-            if (s.matches("((bu|son|açtığın|son açtığın) )?(uygulamayı|uygulamasını) kapat")) return onPlandakiniKapat();
+            if (s.matches("((bu|açık) )?uygulamayı kapat")) return anaEkran();
+            if (s.matches("(son( açtığın)?|açtığın) (uygulamayı|uygulamasını) kapat")) return onPlandakiniKapat();
             if (s.matches("ana ekrana (dön|git)")) {
                 ac(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME));
                 return "-";
@@ -693,6 +694,13 @@ final class Komutlar {
         if (e == null) return erisimIste();
         e.kapat(paket, ad);
         return ad + " kapatılıyor.";
+    }
+
+    private String anaEkran() {
+        ErisimServisi e = ErisimServisi.ornek;
+        if (e == null) return erisimIste();
+        return e.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
+                ? "Uygulamayı kapattım, ana ekrandasınız." : "Ana ekrana dönemedim.";
     }
 
     private String onPlandakiniKapat() throws Exception {

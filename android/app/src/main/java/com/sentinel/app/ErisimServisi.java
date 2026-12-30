@@ -58,7 +58,7 @@ public class ErisimServisi extends AccessibilityService {
     private AccessibilityNodeInfo dugmeBul(String... adlar) {
         for (AccessibilityNodeInfo d : dugumler()) {
             String y = duz(d.getText());
-            for (String a : adlar) if (y.equals(a)) return d;
+            for (String a : adlar) if (y.equals(a) || y.isEmpty() && duz(d.getContentDescription()).equals(a)) return d;
         }
         return null;
     }
@@ -79,7 +79,7 @@ public class ErisimServisi extends AccessibilityService {
         CharSequence p = paket();
         if (p != null && p.toString().contains("settings") || onayda) {
             if (!onayda) {
-                AccessibilityNodeInfo d = dugmeBul("durmayazorla", "zorladurdur", "durmayazorlayin", "forcestop");
+                AccessibilityNodeInfo d = dugmeBul("durmayazorla", "durmayazorlayin", "durdurmayazorla", "zorladurdur", "zorlakapat", "forcestop");
                 if (d != null) {
                     if (!tikla(d)) {
                         bitir(ad + " zaten kapalı.");
@@ -97,7 +97,7 @@ public class ErisimServisi extends AccessibilityService {
             }
         }
         if (deneme >= 8) {
-            bitir(ad + " uygulamasını kapatamadım.");
+            bitir(ad + " tamamen durdurulamadı, ana ekrana döndüm.");
             return;
         }
         ana.postDelayed(() -> kapatAdimi(ad, onayda, deneme + 1), 500);

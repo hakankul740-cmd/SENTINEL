@@ -7,6 +7,8 @@ import android.app.PendingIntent;
 import android.app.Service;
 import android.content.BroadcastReceiver;
 import android.content.IntentFilter;
+import android.media.AudioAttributes;
+import android.media.AudioFocusRequest;
 import android.media.AudioFormat;
 import android.media.AudioTrack;
 import android.util.Base64;
@@ -117,7 +119,9 @@ public class DinlemeServisi extends Service implements RecognitionListener {
         ttsHazir = false;
         tts = new TextToSpeech(this, d -> {
             if (d != TextToSpeech.SUCCESS) return;
-            tts.setLanguage(new Locale("tr", "TR"));
+            // Türkçe ses yüklü değilse Gemini sesi kullanılır
+            int dil = tts.setLanguage(new Locale("tr", "TR"));
+            tts.setAudioAttributes(konusmaSesi());
             tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
                 @Override
                 public void onStart(String id) {
@@ -134,7 +138,7 @@ public class DinlemeServisi extends Service implements RecognitionListener {
                     ana.post(() -> yedekSes());
                 }
             });
-            ttsHazir = true;
+            ttsHazir = dil != TextToSpeech.LANG_MISSING_DATA && dil != TextToSpeech.LANG_NOT_SUPPORTED;
         });
     }
 
@@ -211,18 +215,62 @@ public class DinlemeServisi extends Service implements RecognitionListener {
     }
 
     private void dinlemeyeBasla() {
+        duraklat();
+        if (!konusuyor && !bekletildi && dinleyici != null) bildirimGoster("\"Nöbetçi\" deyin, dinliyorum.");
+    }
+
+    /** Konuşurken ya da bekletilirken mikrofon tamamen kapatılır, sonra yeniden açılır. */
+    private void duraklat() {
+        ana.removeCallbacks(mikrofonAc);
+        if (bekletildi || konusuyor) mikrofonKapat();
+        else if (dinleyici == null) ana.postDelayed(mikrofonAc, 250);
+    }
+
+    private final Runnable mikrofonAc = this::mikrofonAc;
+
+    private void mikrofonAc() {
+        if (bitti || bekletildi || konusuyor || model == null || dinleyici != null) return;
         try {
-            dinleyici = new SpeechService(new Recognizer(model, 16000f), 16000f);
+            if (tanima == null) tanima = new Recognizer(model, 16000f);
+            tanima.reset();
+            dinleyici = new SpeechService(tanima, 16000f);
             dinleyici.startListening(this);
-            duraklat();
-            bildirimGoster("\"Nöbetçi\" deyin, dinliyorum.");
         } catch (Exception e) {
-            bildirimGoster("Mikrofon açılamadı: " + e.getMessage());
+            mikrofonKapat();
+            bildirimGoster("Mikrofon açılamadı, yeniden denenecek.");
+            ana.postDelayed(mikrofonAc, 3000);
         }
     }
 
-    private void duraklat() {
-        if (dinleyici != null) dinleyici.setPause(bekletildi || konusuyor);
+    private void mikrofonKapat() {
+        if (dinleyici == null) return;
+        dinleyici.stop();
+        dinleyici.shutdown();
+        dinleyici = null;
+    }
+
+    private Recognizer tanima;
+    private AudioFocusRequest odak;
+
+    private static AudioAttributes konusmaSesi() {
+        return new AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_MEDIA)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                .build();
+    }
+
+    // Çalan müzik ya da video konuşma süresince kısılır
+    private void odakIste() {
+        if (odak != null) return;
+        odak = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+                .setAudioAttributes(konusmaSesi()).build();
+        ((AudioManager) getSystemService(AUDIO_SERVICE)).requestAudioFocus(odak);
+    }
+
+    private void odakBirak() {
+        if (odak == null) return;
+        ((AudioManager) getSystemService(AUDIO_SERVICE)).abandonAudioFocusRequest(odak);
+        odak = null;
     }
 
     private void bildirimGoster(String metin) {
@@ -368,6 +416,7 @@ public class DinlemeServisi extends Service implements RecognitionListener {
         ana.removeCallbacks(konusmaZamanAsimi);
         ana.postDelayed(konusmaZamanAsimi, 8000 + metin.length() * 120L);
         sesAc();
+        odakIste();
         SharedPreferences a = getSharedPreferences(AYAR, MODE_PRIVATE);
         Bundle ses = new Bundle();
         if (Ozellikler.gece(this)) ses.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 0.4f);
@@ -465,6 +514,7 @@ public class DinlemeServisi extends Service implements RecognitionListener {
         ana.removeCallbacks(sesGelmedi);
         if (!konusuyor) return;
         konusuyor = false;
+        odakBirak();
         if (komutSuresi > 0) komutSuresi = System.currentTimeMillis() + 10000;
         duraklat();
         if (!bitti && !bekletildi && !sira.isEmpty()) soyle(sira.poll());
@@ -606,10 +656,8 @@ public class DinlemeServisi extends Service implements RecognitionListener {
         ana.removeCallbacksAndMessages(null);
         unregisterReceiver(kurulum);
         otomasyon.durdur();
-        if (dinleyici != null) {
-            dinleyici.stop();
-            dinleyici.shutdown();
-        }
+        mikrofonKapat();
+        odakBirak();
         tts.shutdown();
         super.onDestroy();
     }

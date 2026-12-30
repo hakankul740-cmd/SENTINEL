@@ -92,6 +92,11 @@ public class MainActivity extends Activity {
 
         web.addJavascriptInterface(new Object() {
             @JavascriptInterface
+            public void ekranAcik(boolean acik) {
+                runOnUiThread(() -> web.setKeepScreenOn(acik));
+            }
+
+            @JavascriptInterface
             public boolean konusuyorMu() {
                 return ttsHazir && tts.isSpeaking();
             }
