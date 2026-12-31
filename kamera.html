@@ -39,6 +39,9 @@ var kareZamani = null, oncekiIz = null, sonKonusma = 0, sonAnlatim = 0, baslangi
 
 // Sensör hazır olmadan kare gönderilmez (ilk karede siyah ekran gitmesin)
 var goruntuHazir = false, siyahSayisi = 0;
+// Canlı modda soru ve ses, görüntü Gemini'ye ulaştıktan sonra gider
+var ilkKare = 0, kareSayisi = 0;
+function goruntuGitti() { return kareSayisi >= 3 && Date.now() - ilkKare >= 2000; }
 function uyu(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
 async function goruntuBekle(no) {
   if (v.readyState < 1) await new Promise(function (r) { v.onloadedmetadata = r; setTimeout(r, 3000); });
@@ -155,10 +158,11 @@ function akisBaslat() {
   yazi.textContent = 'Bakıyorum...';
   baslangic = baslangic || Date.now();
   sonKonusma = Date.now(); sonAnlatim = 0; oncekiIz = null;
+  ilkKare = 0; kareSayisi = 0;
   girisCtx = new AudioContext({ sampleRate: 16000 });
   var giris = girisCtx.createMediaStreamSource(mikrofon), isle = girisCtx.createScriptProcessor(2048, 1, 1);
   isle.onaudioprocess = function (e) {
-    if (!hazir || !goruntuHazir || durdu || turSuruyor || konusuyor()) return; // kendi sesini duymasın
+    if (!hazir || !goruntuGitti() || durdu || turSuruyor || konusuyor()) return; // kendi sesini duymasın
     var f = e.inputBuffer.getChannelData(0), i16 = new Int16Array(f.length);
     for (var i = 0; i < f.length; i++) i16[i] = Math.max(-1, Math.min(1, f[i])) * 32767;
     gonder({ realtimeInput: { audio: { data: b64(new Uint8Array(i16.buffer)), mimeType: 'audio/pcm;rate=' + girisCtx.sampleRate } } });
@@ -176,6 +180,9 @@ function kareGonder() {
   }
   if (siyahBekle()) { setTimeout(kareGonder, 300); return; }
   gonder({ realtimeInput: { video: { data: kare(), mimeType: 'image/jpeg' } } });
+  ilkKare = ilkKare || Date.now();
+  kareSayisi++;
+  if (!goruntuGitti()) return;
   // Sahne belirgin değiştiyse ve kimse konuşmuyorsa kendiliğinden anlatır
   var t = document.createElement('canvas'); t.width = t.height = 16;
   var x = t.getContext('2d'); x.drawImage(v, 0, 0, 16, 16);
