@@ -1,0 +1,141 @@
+// Arka plan videosu, açılış videosu, konuşma halkası ve alt levhalar (tüm ana sayfalarda ortak)
+(function () {
+  var govde = document.body;
+  var ayar = {};
+  try { ayar = JSON.parse(localStorage.getItem('gardiyan_settings_v1') || '{}'); } catch (e) {}
+  var kok = document.documentElement.style;
+  var renk = ayar.colorTone || '#35e6ff';
+  kok.setProperty('--accent', renk);
+  if (ayar.glassBlur !== undefined) kok.setProperty('--blur', ayar.glassBlur + 'px');
+  if (ayar.glassAlpha !== undefined) kok.setProperty('--glass-alpha', ayar.glassAlpha);
+
+  // Karakter videosu sessiz döner: sesi mikrofona karışmasın. Oynamaya başlamadan görünmez
+  var v = document.createElement('video');
+  v.id = 'sahne';
+  v.muted = v.loop = v.autoplay = v.playsInline = true;
+  v.addEventListener('playing', function () { v.classList.add('hazir'); });
+  v.src = govde.dataset.video;
+  govde.prepend(v);
+  v.play().catch(function () {});
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) v.play().catch(function () {}); });
+
+  // Açılış videosu yalnızca uygulama ilk açıldığında
+  if (govde.dataset.giris && window.__ilkAcilis) {
+    var g = document.createElement('div');
+    g.id = 'giris';
+    g.innerHTML = '<video playsinline autoplay></video><button type="button">Atla ⏭</button>';
+    var gv = g.firstChild;
+    var kapat = function () {
+      g.style.opacity = '0';
+      gv.pause();
+      setTimeout(function () { g.remove(); }, 650);
+    };
+    gv.onended = gv.onerror = kapat;
+    g.lastChild.onclick = kapat;
+    govde.appendChild(g);
+    gv.src = govde.dataset.giris;
+    gv.play().catch(function () { gv.muted = true; gv.play().catch(kapat); });
+  }
+
+  // Alt levhalar
+  window.levha = function (id) {
+    document.querySelectorAll('.levha').forEach(function (l) { l.classList.toggle('acik', l.id === id && !l.classList.contains('acik')); });
+  };
+
+  if (govde.dataset.halka === undefined) return;
+  // Konuşma halkası: yerdeki neonların üstünde, videoya göre konumlanır (video 448x768)
+  var c = document.createElement('canvas');
+  c.id = 'halka';
+  govde.appendChild(c);
+  var x = c.getContext('2d'), W = 300, ek = Math.min(window.devicePixelRatio || 1, 2);
+  function yerlestir() {
+    var o = Math.max(innerWidth / 448, innerHeight / 768), gen = 448 * o, yuk = 768 * o;
+    var g = gen * 0.318 * 300 / 216; // halka çapı video genişliğinin %31,8'i
+    var y = g * 0.67;
+    c.style.width = g + 'px';
+    c.style.height = y + 'px';
+    c.style.left = (innerWidth - g) / 2 + 'px';
+    c.style.top = (innerHeight - yuk) / 2 + yuk * 0.728 - y / 2 + 'px';
+    c.width = g * ek;
+    c.height = y * ek;
+  }
+  yerlestir();
+  addEventListener('resize', yerlestir);
+
+  var parcaciklar = [];
+  for (var i = 0; i < 70; i++) parcaciklar.push([Math.random() * 6.28, 64 * (1.02 + Math.random() * 0.48), Math.random() < 0.5 ? -1 : 1, (Math.random() - 0.5) * 2.4]);
+  var konusuyor = false, guc = 0, t = 0, son = 0;
+  setInterval(function () {
+    var s = window.AndroidSes;
+    konusuyor = !!window.__konusuyor || !!(s && s.konusuyorMu && s.konusuyorMu());
+  }, 200);
+
+  function don(p, ax, ay, az) {
+    var px = p[0], py = p[1], pz = 0, a, b;
+    a = py * Math.cos(ax) - pz * Math.sin(ax); b = py * Math.sin(ax) + pz * Math.cos(ax); py = a; pz = b;
+    a = px * Math.cos(ay) + pz * Math.sin(ay); b = -px * Math.sin(ay) + pz * Math.cos(ay); px = a; pz = b;
+    return [px * Math.cos(az) - py * Math.sin(az), px * Math.sin(az) + py * Math.cos(az), pz];
+  }
+  function daire(px, py, r, dolgu) { x.fillStyle = dolgu; x.beginPath(); x.arc(px, py, r, 0, 7); x.fill(); }
+
+  function ciz(an) {
+    requestAnimationFrame(ciz);
+    var fark = an - son;
+    if (fark < 33 || document.hidden) return; // saniyede 30 kare yeter
+    son = an;
+    var dt = Math.min(fark, 100) / 1000;
+    t += dt * (konusuyor ? 2.5 : 1.2);
+    var s = an / 1000;
+    var hedef = konusuyor ? Math.abs(Math.sin(s * 13) * 0.6 + Math.sin(s * 5.6) * 0.4) : 0.04;
+    guc += (hedef - guc) * 0.5;
+    var o = c.width / W;
+    x.setTransform(o, 0, 0, c.height / W, 0, 0);
+    x.clearRect(0, 0, W, W);
+    x.translate(W / 2, W / 2);
+    x.globalCompositeOperation = 'source-over';
+    var golge = x.createRadialGradient(0, 0, 20, 0, 0, 145);
+    golge.addColorStop(0, 'rgba(0,4,12,.55)'); golge.addColorStop(1, 'rgba(0,4,12,0)');
+    daire(0, 0, 145, golge);
+    x.globalCompositeOperation = 'lighter';
+    // plazma çekirdek
+    var R = 36 * (1 + 0.3 * guc);
+    var isik = x.createRadialGradient(0, 0, 0, 0, 0, R * 2);
+    isik.addColorStop(0, '#fff'); isik.addColorStop(0.22, '#aef7ff'); isik.addColorStop(0.45, 'rgba(20,170,255,.55)'); isik.addColorStop(1, 'rgba(0,80,255,0)');
+    daire(0, 0, R * 2, isik);
+    x.strokeStyle = renk; x.lineWidth = 3; x.shadowColor = renk; x.shadowBlur = 12;
+    x.beginPath();
+    for (var i = 0; i <= 90; i++) {
+      var u = i / 90 * 6.2832, w = R * (1 + (0.05 + 0.18 * guc) * (Math.sin(5 * u + t * 4) * 0.6 + Math.sin(3 * u - t * 3) * 0.4));
+      x[i ? 'lineTo' : 'moveTo'](w * Math.cos(u), w * Math.sin(u));
+    }
+    x.stroke();
+    x.shadowBlur = 0;
+    // dönen jiroskop halkaları
+    [[68, 1.25, t, 0.3, '#46ebff'], [82, t * 0.8, 1.0, -0.6, '#288cff'], [96, 1.35, -0.35, t * 0.6, '#aafaff']].forEach(function (h) {
+      var n = [];
+      for (var i = 0; i <= 60; i++) { var u = i / 60 * 6.2832; n.push(don([h[0] * Math.cos(u), h[0] * Math.sin(u)], h[1], h[2], h[3])); }
+      x.strokeStyle = h[4];
+      for (var j = 0; j < 60; j++) {
+        if (j % 20 > 16) continue;
+        var z = (n[j][2] / h[0] + 1) / 2;
+        x.globalAlpha = 0.3 + 0.7 * z; x.lineWidth = 1 + 2.2 * z;
+        x.beginPath(); x.moveTo(n[j][0], n[j][1]); x.lineTo(n[j + 1][0], n[j + 1][1]); x.stroke();
+      }
+      x.globalAlpha = 1;
+      var q = n[Math.floor(t * 20 + h[0]) % 60];
+      daire(q[0], q[1], 4, '#fff');
+    });
+    // ses çubukları
+    x.strokeStyle = renk; x.lineWidth = 2;
+    for (var k = 0; k < 72; k++) {
+      var a = k / 72 * 6.2832;
+      var boy = 2 + (konusuyor ? guc * 24 * Math.abs(Math.sin(k * 0.7 + s * 11) * Math.sin(k * 0.23 - s * 6)) : 1.5 * Math.abs(Math.sin(k * 0.5 + s * 2)));
+      x.beginPath(); x.moveTo(106 * Math.cos(a), 106 * Math.sin(a)); x.lineTo((106 + boy) * Math.cos(a), (106 + boy) * Math.sin(a)); x.stroke();
+    }
+    parcaciklar.forEach(function (p) {
+      var u = p[0] + p[2] * t * 0.5, r = p[1] * (1 + 0.15 * guc);
+      daire(r * Math.cos(u), r * Math.sin(u) * Math.cos(p[3] * 0.4), 1.2, '#96f0ff');
+    });
+  }
+  requestAnimationFrame(ciz);
+})();
