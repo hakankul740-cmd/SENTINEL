@@ -359,6 +359,12 @@ public class MainActivity extends Activity {
         }, "AndroidSes");
 
         web.setWebChromeClient(new WebChromeClient() { // alert, prompt ve canlı kamera
+            // Video yüklenirken WebView'ın gri "oynat" simgesi görünmesin
+            @Override
+            public android.graphics.Bitmap getDefaultVideoPoster() {
+                return android.graphics.Bitmap.createBitmap(1, 1, android.graphics.Bitmap.Config.ARGB_8888);
+            }
+
             @Override
             public void onPermissionRequest(PermissionRequest r) {
                 runOnUiThread(() -> {
