@@ -129,3 +129,8 @@ body.gardiyan{--accent:#35e6ff}
 @keyframes belir{from{opacity:0}}
 @keyframes dalgaHalka{from{transform:scale(.3);opacity:1}to{transform:scale(2);opacity:0}}
 @keyframes buyu{from{transform:scale(.4);opacity:0}}
+/* Güvenlik düğmesi: ölçekli ve eğik kartların dışında, her telefonda dokunulabilir */
+#guvenlikBtn{position:fixed;z-index:6;right:8px;bottom:calc(76px + env(safe-area-inset-bottom));width:68px;display:flex;flex-direction:column;align-items:center;gap:3px;text-decoration:none}
+#guvenlikBtn img{width:60px;height:60px;border-radius:50%;border:2px solid var(--accent);box-shadow:0 0 16px var(--accent);object-fit:cover}
+#guvenlikBtn small{font-size:9px;font-weight:800;letter-spacing:1px;color:#eafaff;text-shadow:0 0 6px #000}
+#guvenlikBtn:active{transform:scale(.92)}

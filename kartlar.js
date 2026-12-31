@@ -92,7 +92,7 @@
     var d = {};
     try { d = JSON.parse(window.AndroidSes.durum()); } catch (e) { return; }
     var var_ = function (v) { return v === undefined ? '—' : v ? 'İzin var' : 'Kapalı'; };
-    var sayi = function (v) { return v === undefined ? '—' : v.toFixed(1); };
+    var sayi = function (v) { return v === undefined || isNaN(v) ? '—' : v.toFixed(1); };
     var cubuk = function (id, yuzde) { if ($(id)) $(id).style.width = Math.max(0, Math.min(100, yuzde || 0)) + '%'; };
     var ramDolu = d.ramToplam - d.ramBos, diskDolu = d.diskToplam - d.diskBos;
     dinliyor = !!d.dinliyor;
