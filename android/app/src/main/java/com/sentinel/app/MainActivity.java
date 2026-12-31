@@ -331,6 +331,52 @@ public class MainActivity extends Activity {
                 return getSharedPreferences(DinlemeServisi.AYAR, MODE_PRIVATE).getString("ses", "Kore");
             }
 
+            // Ana ekran ve Gardiyan kartlarındaki gerçek telefon bilgileri
+            @JavascriptInterface
+            public String durum() {
+                JSONObject d = new JSONObject();
+                try {
+                    android.app.ActivityManager.MemoryInfo m = new android.app.ActivityManager.MemoryInfo();
+                    ((android.app.ActivityManager) getSystemService(ACTIVITY_SERVICE)).getMemoryInfo(m);
+                    double gb = 1024.0 * 1024 * 1024;
+                    d.put("ramToplam", m.totalMem / gb).put("ramBos", m.availMem / gb);
+                    android.os.StatFs s = new android.os.StatFs(Environment.getDataDirectory().getPath());
+                    d.put("diskToplam", s.getTotalBytes() / gb).put("diskBos", s.getAvailableBytes() / gb);
+                    Intent pil = registerReceiver(null,
+                            new android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+                    if (pil != null) {
+                        d.put("sicaklik", pil.getIntExtra(android.os.BatteryManager.EXTRA_TEMPERATURE, 0) / 10);
+                        d.put("pil", pil.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, 0) * 100
+                                / Math.max(1, pil.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, 100)));
+                    }
+                    d.put("ekranKilidi", ((android.app.KeyguardManager) getSystemService(KEYGUARD_SERVICE)).isDeviceSecure());
+                    int sifre = ((android.app.admin.DevicePolicyManager) getSystemService(DEVICE_POLICY_SERVICE))
+                            .getStorageEncryptionStatus();
+                    d.put("sifreli", sifre >= android.app.admin.DevicePolicyManager.ENCRYPTION_STATUS_ACTIVE);
+                    d.put("yama", Build.VERSION.SECURITY_PATCH);
+                    d.put("kamera", checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED);
+                    d.put("mikrofon", checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED);
+                    d.put("konum", checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED);
+                    d.put("engelli", GuvenlikDuvari.engelliler(MainActivity.this).size());
+                    d.put("koruma", Guvenlik.korumaAcik(MainActivity.this));
+                    d.put("otoTarama", Guvenlik.otoAcik(MainActivity.this));
+                    d.put("dinliyor", DinlemeServisi.calisiyor);
+                    d.put("sehir", getSharedPreferences(DinlemeServisi.AYAR, MODE_PRIVATE).getString("sehir", ""));
+                    android.net.ConnectivityManager ag =
+                            (android.net.ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+                    android.net.NetworkCapabilities n = ag.getNetworkCapabilities(ag.getActiveNetwork());
+                    d.put("vpn", n != null && n.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN));
+                } catch (JSONException | RuntimeException ignored) {
+                    // alınamayan bilgi kartta "—" görünür
+                }
+                return d.toString();
+            }
+
+            @JavascriptInterface
+            public void kalkanKapat() {
+                runOnUiThread(() -> GuvenlikDuvari.kapat(MainActivity.this));
+            }
+
             @JavascriptInterface
             public String hafiza() {
                 return Ozellikler.kilitli(MainActivity.this) ? ""
@@ -521,6 +567,90 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** Uygulama açılmadan önce ekranda kısa bir animasyon gösterir. */
+    void animasyonlaAc(String ad, Runnable ac) {
+        runOnUiThread(() -> {
+            web.evaluateJavascript("window.__uygulamaAc && window.__uygulamaAc(" + JSONObject.quote(ad) + ");", null);
+            web.postDelayed(() -> {
+                try {
+                    ac.run();
+                } catch (RuntimeException e) {
+                    Toast.makeText(this, ad + " açılamadı.", Toast.LENGTH_SHORT).show();
+                }
+            }, 900);
+        });
+    }
+
+    private android.speech.SpeechRecognizer tanima;
+
+    /** Google penceresi açmadan dinler: yalnızca bip sesi duyulur. */
+    private void sessizDinle(Intent i) {
+        if (tanima != null) tanima.destroy();
+        tanima = android.speech.SpeechRecognizer.createSpeechRecognizer(this);
+        tanima.setRecognitionListener(new android.speech.RecognitionListener() {
+            private boolean bitti;
+
+            private void bitir(Bundle b) {
+                if (bitti) return;
+                bitti = true;
+                ArrayList<String> l = b == null ? null
+                        : b.getStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION);
+                servise(DinlemeServisi.DEVAM);
+                sesSonucu(l == null || l.isEmpty() ? null : l.get(0));
+            }
+
+            @Override
+            public void onReadyForSpeech(Bundle b) {
+                try {
+                    android.media.ToneGenerator t =
+                            new android.media.ToneGenerator(android.media.AudioManager.STREAM_MUSIC, 80);
+                    t.startTone(android.media.ToneGenerator.TONE_PROP_BEEP, 100);
+                    web.postDelayed(t::release, 300);
+                } catch (RuntimeException ignored) {
+                }
+            }
+
+            @Override
+            public void onResults(Bundle b) {
+                bitir(b);
+            }
+
+            @Override
+            public void onError(int hata) {
+                bitir(null);
+            }
+
+            @Override
+            public void onBeginningOfSpeech() {
+            }
+
+            @Override
+            public void onRmsChanged(float r) {
+            }
+
+            @Override
+            public void onBufferReceived(byte[] b) {
+            }
+
+            @Override
+            public void onEndOfSpeech() {
+            }
+
+            @Override
+            public void onPartialResults(Bundle b) {
+            }
+
+            @Override
+            public void onEvent(int tur, Bundle b) {
+            }
+        });
+        // Arka plan dinleme mikrofonu bıraksın
+        android.speech.SpeechRecognizer bu = tanima;
+        web.postDelayed(() -> {
+            if (bu == tanima) bu.startListening(i);
+        }, 250);
+    }
+
     private void sesDinle() {
         tts.stop();
         servise(DinlemeServisi.BEKLET); // mikrofonu Google penceresine bırak
@@ -528,6 +658,10 @@ public class MainActivity extends Activity {
                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "tr-TR")
                 .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 500);
+        if (mikrofonIzni() && android.speech.SpeechRecognizer.isRecognitionAvailable(this)) {
+            sessizDinle(i.putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, getPackageName()));
+            return;
+        }
         try {
             startActivityForResult(i, SES_ISTEGI);
         } catch (ActivityNotFoundException e) {
@@ -601,6 +735,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         tts.shutdown();
+        if (tanima != null) tanima.destroy();
         super.onDestroy();
     }
 

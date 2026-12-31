@@ -7,33 +7,38 @@
 <title>Gardiyan Modu</title>
 <link rel="stylesheet" href="arayuz.css">
 </head>
-<body data-video="karakter2.mp4" data-halka>
-<header class="ust"><h1>GARDİYAN</h1><p>GÜVENLİK MERKEZİ</p></header>
-<div class="yan sol">
-  <button type="button" class="dugme" onclick="calistir('tam tarama')">🔍<small>TARAMA</small></button>
-  <button type="button" class="dugme" onclick="calistir('durum raporu')">📊<small>RAPOR</small></button>
-  <button type="button" class="dugme" onclick="calistir('bildirimleri sesli oku')">🔔<small>BİLDİRİM</small></button>
+<body class="gardiyan" data-video="karakter2.mp4" data-halka="NÖBETTE">
+<div class="katman">
+<header class="baslik"><h1>GARDİYAN MODU</h1><p id="seviye">AKTİF • GÜVENLİK SEVİYESİ: —</p></header>
+<div class="sutun sol">
+  <section class="kart ortali" onclick="calistir('tam tarama')"><h3>GÜVENLİK TARAMASI</h3><div class="radar"></div><div class="vurgu">Dokun, tara</div></section>
+  <section class="kart"><h3>ŞİFRELEME &amp; KALKAN</h3><div id="sifre">—</div><div id="koruma">—</div><div id="yama">—</div></section>
+  <section class="kart"><h3>EKRAN KİLİDİ</h3><div class="satir"><span class="simge">🔐</span><div id="kilit">—</div></div></section>
+  <section class="kart"><h3>İZİN &amp; GİZLİLİK KONTROLÜ</h3><div>📷 Kamera: <b id="iKamera">—</b></div><div>🎤 Mikrofon: <b id="iMikrofon">—</b></div><div>📍 Konum: <b id="iKonum">—</b></div></section>
 </div>
-<div class="yan sag">
-  <button type="button" class="dugme" onclick="calistir('canlı tarama')">👁️<small>CANLI</small></button>
-  <button type="button" class="dugme" onclick="calistir('ekranı kilitle')">🔒<small>KİLİTLE</small></button>
-  <button type="button" class="dugme" onclick="calistir('sürüş modunu aç')">🚗<small>SÜRÜŞ</small></button>
+<div class="sutun sag">
+  <section class="kart ortali" onclick="arkaPlanDegistir()"><h3>SES TANIMA</h3><div class="dalga"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><div id="dinleme">—</div></section>
+  <section class="kart"><h3>GÜVENLİK GÜNLÜĞÜ</h3><div id="logList"></div></section>
+  <section class="kart" onclick="git('guvenlik.html')"><h3>GÜVENLİK DUVARI</h3><div class="grafik"><i></i><i></i><i></i><i></i><i></i><i></i></div><div>VPN: <b id="vpn">—</b></div><div id="engel">—</div></section>
+  <section class="kart"><h3>SİSTEM DURUMU</h3>
+    <div id="sRam">RAM: —</div><div class="cubuk"><i id="cRam"></i></div>
+    <div id="sDisk">Depolama: —</div><div class="cubuk"><i id="cDisk"></i></div>
+    <div id="sIsi">Isı: —</div><div class="cubuk"><i id="cIsi"></i></div>
+    <div id="sPil">Pil: —</div><div class="cubuk"><i id="cPil"></i></div>
+  </section>
 </div>
 <div class="alt">
-  <div class="durum" id="voiceStatus">NÖBETTEYİM, EFENDİM</div>
-  <nav class="dock"><a href="index.html">🏠<small>Ana Ekran</small></a><a href="gardiyan.html" class="secili">🛡️<small>Gardiyan</small></a><a href="guvenlik.html">🔒<small>Güvenlik</small></a><a href="ayarlar.html">⚙️<small>Ayarlar</small></a></nav>
+  <div class="durum" id="voiceStatus"></div>
+  <div class="eylem gard">
+    <button type="button" class="tehlike" onclick="calistir('ekranı kilitle')">🚨 Acil Kilit</button>
+    <button type="button" class="tarama" onclick="calistir('tam tarama')">🔍 Tam Tarama</button>
+    <button type="button" onclick="kalkanKapat()">🛡️ Kalkanı Kapat</button>
+    <a href="ayarlar.html" aria-label="Ayarlar">⚙️</a>
+    <a href="index.html" aria-label="Ana Ekran">🏠</a>
+  </div>
+</div>
 </div>
 <script src="sahne.js"></script>
-<script>
-    // Telefon komutu çalıştırır, sonucu yazar ve seslendirir
-    function calistir(k) {
-      var d = document.getElementById('voiceStatus');
-      if (!window.AndroidSes) { d.textContent = 'Bu düğme yalnızca uygulamada çalışır.'; return; }
-      var c = AndroidSes.komut(k);
-      if (!c || c === '-') return;
-      d.textContent = c;
-      AndroidSes.konus(c, 1, 1);
-    }
-</script>
+<script src="kartlar.js"></script>
 </body>
 </html>

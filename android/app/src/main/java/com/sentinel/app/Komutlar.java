@@ -813,7 +813,9 @@ final class Komutlar {
         if (paket == null) return null; // bulunamazsa Gemini doğru adı tahmin etmeyi dener
         if (!acilsin) return kapat(paket, ad);
         ayar().edit().putString("son_uygulama", paket).apply();
-        ac(pm.getLaunchIntentForPackage(paket));
+        Intent acilacak = pm.getLaunchIntentForPackage(paket);
+        if (c instanceof MainActivity) ((MainActivity) c).animasyonlaAc(ad, () -> ac(acilacak));
+        else ac(acilacak);
         return ACILDI;
     }
 }

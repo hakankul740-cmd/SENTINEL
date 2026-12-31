@@ -6,36 +6,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <title>Gardiyan Ayarları</title>
 <link rel="stylesheet" href="arayuz.css">
-<style>
-.panel{position:fixed;z-index:3;left:0;right:0;bottom:0;top:36%;display:flex;flex-direction:column;padding:0 10px calc(8px + env(safe-area-inset-bottom));background:linear-gradient(transparent,#02060fe8 12%)}
-.sekmeler{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:8px 0}
-.sekmeler button{padding:9px 0;border-radius:14px;border:1px solid #1d4e73;background:#05101ee6;color:#8fb6cc;font-size:11px;font-weight:700}
-.sekmeler button.secili{border-color:var(--accent);color:#fff;box-shadow:0 0 12px color-mix(in srgb,var(--accent) 45%,transparent)}
-.app{flex:1;min-height:0;overflow:auto}
-.top{display:none}
-.hud-columns,.col{display:contents}
-.card{display:none;margin-bottom:8px;padding:12px;border-radius:16px;background:rgba(4,18,34,var(--glass-alpha));backdrop-filter:blur(var(--blur));border:1px solid color-mix(in srgb,var(--accent) calc(var(--border-alpha) * 100%),transparent)}
-.card.goster{display:block}
-.label{font-size:13px;font-weight:700;margin-bottom:6px}
-.desc{font-size:11px;color:#a5e9f7}
-.row{display:flex;justify-content:space-between;align-items:center;gap:10px}
-.card select,.card textarea,.card input[type=password],.card input[type=text]{width:100%;padding:10px;border-radius:12px;border:1px solid #1d4e73;background:#061a2e;color:#eafaff;font-size:13px;margin-bottom:6px}
-.card textarea{min-height:70px}
-.card input[type=range]{width:100%;accent-color:var(--accent)}
-.card input[type=checkbox]{width:22px;height:22px;accent-color:var(--accent)}
-.inline-group{display:flex;gap:6px;flex-wrap:wrap}
-.btn{padding:11px 14px;border-radius:12px;border:1px solid #1d4e73;background:#07223a;color:#eafaff;font-weight:700;font-size:13px}
-.btn.accent{border-color:var(--accent);background:linear-gradient(135deg,#0b4f74,#0a2a52)}
-.btn.danger{border-color:#ef4444;color:#ffb4b4}
-.status{display:block;text-align:center;font-size:12px;color:var(--accent);padding:4px}
-#saveBtn{width:100%;margin-bottom:8px}
-</style>
 </head>
-<body data-video="karakter3.mp4">
-<header class="ust"><h1>AYARLAR</h1><p><span id="activeThemeBadge">CAMGÖBEĞİ</span></p></header>
-<div class="panel">
-  <div class="sekmeler" id="sekmeler"></div>
-  <main class="app">
+<body class="ayarlar" data-video="karakter3.mp4">
+<div class="katman">
+<header class="baslik"><h1>AYARLAR</h1><p>20 PARAMETRE • TEMA: <span id="activeThemeBadge">CAMGÖBEĞİ</span></p></header>
+<main class="app">
     <header class="top">
       <div>
         <h1>Gardiyan Ayarları</h1>
@@ -252,29 +227,15 @@
 
     <div class="status" id="saveStatus"></div>
   </main>
-  <button class="btn accent" type="button" id="saveBtn">Kaydet</button>
-  <nav class="dock"><a href="index.html">🏠<small>Ana Ekran</small></a><a href="gardiyan.html">🛡️<small>Gardiyan</small></a><a href="guvenlik.html">🔒<small>Güvenlik</small></a><a href="ayarlar.html" class="secili">⚙️<small>Ayarlar</small></a></nav>
+<div class="alt">
+  <div class="hazir">▮▮▯▮▮▮▯▮▮<br>● HAZIR</div>
+  <div class="eylem uclu">
+    <button type="button" class="tarama" id="saveBtn">💾 Kaydet</button>
+    <a href="gardiyan.html">🛡️ Gardiyan</a>
+    <a href="index.html">🏠 Ana Ekran</a>
+  </div>
 </div>
-<script>
-    // 20 ayar dört grupta (numaralar kart sırasıdır)
-    (function () {
-      var gruplar = [['🧠 Zekâ', [3, 13, 14, 15, 16]], ['🔊 Ses', [1, 4, 5, 6, 7, 8]], ['🎨 Görünüm', [2, 9, 10, 11, 12]], ['🛡️ Sistem', [17, 18, 19, 20]]];
-      var kartlar = document.querySelectorAll('.card'), sekmeler = document.getElementById('sekmeler');
-      function sec(n) {
-        kartlar.forEach(function (k, i) { k.classList.toggle('goster', gruplar[n][1].indexOf(i + 1) >= 0); });
-        Array.prototype.forEach.call(sekmeler.children, function (b, i) { b.classList.toggle('secili', i === n); });
-        document.querySelector('.app').scrollTop = 0;
-      }
-      gruplar.forEach(function (g, i) {
-        var b = document.createElement('button');
-        b.type = 'button';
-        b.textContent = g[0];
-        b.onclick = function () { sec(i); };
-        sekmeler.appendChild(b);
-      });
-      sec(0);
-    })();
-</script>
+</div>
 <script>
     const STORAGE_KEY = "gardiyan_settings_v1";
     const DEFAULTS = {

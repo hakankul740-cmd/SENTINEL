@@ -15,6 +15,16 @@
   v.muted = v.loop = v.autoplay = v.playsInline = true;
   v.addEventListener('playing', function () { v.classList.add('hazir'); });
   v.src = govde.dataset.video;
+  // Video gecikse ya da takılsa da arka plan siyah kalmasın
+  govde.style.background = '#02060f url(' + govde.dataset.video.replace('.mp4', '.jpg') + ') center/cover no-repeat fixed';
+  var sonZaman = -1, takildi = 0;
+  setInterval(function () {
+    if (document.hidden) return;
+    takildi = v.currentTime === sonZaman ? takildi + 1 : 0;
+    sonZaman = v.currentTime;
+    if (takildi >= 3) { takildi = 0; v.classList.remove('hazir'); v.load(); }
+    if (v.paused) v.play().catch(function () {});
+  }, 1000);
   govde.prepend(v);
   v.play().catch(function () {});
   document.addEventListener('visibilitychange', function () { if (!document.hidden) v.play().catch(function () {}); });
@@ -37,9 +47,29 @@
     gv.play().catch(function () { gv.muted = true; gv.play().catch(kapat); });
   }
 
-  // Alt levhalar
-  window.levha = function (id) {
-    document.querySelectorAll('.levha').forEach(function (l) { l.classList.toggle('acik', l.id === id && !l.classList.contains('acik')); });
+  // Menüler 400x860 birime göre çizildi; her telefonda oranı korunarak ölçeklenir
+  var katman = document.querySelector('.katman');
+  function olcekle() {
+    var o = Math.min(innerWidth / 400, innerHeight / 860);
+    katman.style.zoom = o;
+    katman.style.width = innerWidth / o + 'px';
+    katman.style.height = innerHeight / o + 'px';
+    var alt = katman.querySelector('.alt');
+    alt.style.left = alt.style.right = alt.style.bottom = '0';
+  }
+  olcekle();
+  addEventListener('resize', olcekle);
+
+  // Uygulama açılırken kısa animasyon
+  window.__uygulamaAc = function (ad) {
+    var eski = document.getElementById('uygAc');
+    if (eski) eski.remove();
+    var u = document.createElement('div');
+    u.id = 'uygAc';
+    u.innerHTML = '<i></i><i></i><i></i><b></b><small>AÇILIYOR</small>';
+    u.querySelector('b').textContent = ad;
+    govde.appendChild(u);
+    setTimeout(function () { u.remove(); }, 2200);
   };
 
   if (govde.dataset.halka === undefined) return;
@@ -50,15 +80,20 @@
   var x = c.getContext('2d'), W = 300, ek = Math.min(window.devicePixelRatio || 1, 2);
   function yerlestir() {
     var o = Math.max(innerWidth / 448, innerHeight / 768), gen = 448 * o, yuk = 768 * o;
-    var g = gen * 0.318 * 300 / 216; // halka çapı video genişliğinin %31,8'i
+    var g = gen * 0.37 * 300 / 216; // halka çapı video genişliğinin %37'si
     var y = g * 0.67;
     c.style.width = g + 'px';
     c.style.height = y + 'px';
     c.style.left = (innerWidth - g) / 2 + 'px';
     c.style.top = (innerHeight - yuk) / 2 + yuk * 0.728 - y / 2 + 'px';
+    var yazi = document.getElementById('halkaYazi');
+    if (yazi) yazi.style.top = (innerHeight - yuk) / 2 + yuk * 0.728 + y * 0.36 + 'px';
     c.width = g * ek;
     c.height = y * ek;
   }
+  var yaziKutu = document.createElement('div');
+  yaziKutu.id = 'halkaYazi';
+  govde.appendChild(yaziKutu);
   yerlestir();
   addEventListener('resize', yerlestir);
 
@@ -68,6 +103,11 @@
   setInterval(function () {
     var s = window.AndroidSes;
     konusuyor = !!window.__konusuyor || !!(s && s.konusuyorMu && s.konusuyorMu());
+    yaziKutu.textContent = window.__dinliyor ? 'DİNLİYORUM' : konusuyor ? 'KONUŞUYOR' : govde.dataset.halka || 'HAZIR';
+    var d = document.getElementById('voiceStatus');
+    if (d) d.style.visibility = /^(SES ALGILAMA: AKTİF|DİNLİYORUM\.\.\.)$/.test(d.textContent) ? 'hidden' : '';
+    var sd = document.getElementById('sesDurum');
+    if (sd) sd.textContent = window.__dinliyor ? 'DİNLİYOR' : 'AKTİF';
   }, 200);
 
   function don(p, ax, ay, az) {

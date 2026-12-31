@@ -7,109 +7,71 @@
 <title>SENTINEL AI</title>
 <link rel="stylesheet" href="arayuz.css">
 </head>
-<body data-video="karakter1.mp4" data-giris="acilis.mp4" data-halka>
-<header class="ust"><h1>SENTINEL</h1><p id="saat"></p></header>
-<div class="yan sol">
-  <button type="button" class="dugme" onclick="calistir('hava durumu')">⛅<small>HAVA</small></button>
-  <button type="button" class="dugme" onclick="calistir('haberler')">📰<small>HABER</small></button>
-  <button type="button" class="dugme" onclick="calistir('dolar kaç')">💱<small>DÖVİZ</small></button>
-  <button type="button" class="dugme" onclick="calistir('telefon bilgisi')">📱<small>TELEFON</small></button>
+<body data-video="karakter1.mp4" data-giris="acilis.mp4" data-halka="HAZIR">
+<div class="katman">
+<header class="baslik ana"><h1>SENTINEL</h1><p>ANA EKRAN</p></header>
+<form class="google" onsubmit="googleSearch(event)">
+  <span>🔍</span><input type="text" id="gQuery" placeholder="Google'da arayın..."><span onclick="startVoice('gQuery')">🎤</span>
+</form>
+<div class="sutun sol">
+  <section class="kart" onclick="havaDokun()">
+    <h3>HAVA DURUMU</h3><div class="buyuk">⛅ <span id="derece">—</span></div>
+    <div id="havaYer">Dokunun</div><div id="havaEk"></div>
+  </section>
+  <section class="kart" onclick="calistir('telefon bilgisi')">
+    <h3>CİHAZ &amp; PİL</h3><div class="orta">🔋 Pil: <span id="pil">—</span></div>
+    <div class="cubuk"><i id="pilCubuk"></i></div>
+    <div id="bos">Boş alan: —</div><div id="ram">RAM: —</div><div id="isi">Sıcaklık: —</div>
+  </section>
+  <section class="kart" onclick="startVoice('cmdInput')">
+    <h3>SES ALGILAMA</h3><div class="dalga"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><div class="vurgu" id="sesDurum">AKTİF</div>
+  </section>
+  <section class="kart">
+    <h3>KONTROLLER</h3>
+    <div class="anahtar" onclick="evKaydet()"><span>🏠 Ev</span><s></s></div>
+    <div class="anahtar" id="isik" onclick="fener()"><span>💡 Işık</span><s></s></div>
+    <div class="anahtar" id="asistan" onclick="arkaPlanDegistir()"><span>🤖 Asistan</span><s></s></div>
+    <div class="anahtar" onclick="calistir('wifi aç')"><span>📶 Bağlantı</span><s></s></div>
+  </section>
 </div>
-<div class="yan sag">
-  <button type="button" class="dugme" onclick="calistir('tara')">📷<small>KAMERA</small></button>
-  <button type="button" class="dugme" onclick="fener()">🔦<small>FENER</small></button>
-  <button type="button" class="dugme" onclick="levha('arama')">🔎<small>ARAMA</small></button>
-  <button type="button" class="dugme" onclick="levha('gorevler')">📝<small>GÖREV</small></button>
+<div class="sutun sag">
+  <section class="kart"><h3>SAAT</h3><div class="dev" id="saat"></div><div id="gun"></div><div class="vurgu" id="selam"></div></section>
+  <section class="kart">
+    <h3>GÖREVLER <button type="button" onclick="addTodo()">+</button></h3>
+    <div id="todoList"></div>
+  </section>
+  <section class="kart">
+    <h3>MÜZİK</h3>
+    <div class="satir calar"><span onclick="calistir('önceki şarkı')">⏮</span><span id="cal" class="yuvarlak" onclick="muzik()">▶</span><span onclick="calistir('sonraki şarkı')">⏭</span></div>
+    <input type="range" min="0" max="100" step="10" value="50" aria-label="Ses düzeyi" onchange="calistir('sesi yüzde ' + this.value + ' yap')">
+  </section>
 </div>
 <div class="alt">
   <div class="durum" id="voiceStatus">SES ALGILAMA: AKTİF</div>
-  <div class="yaz">
-    <button type="button" class="mik" onclick="startVoice('cmdInput')">🎤</button>
-    <input type="text" id="cmdInput" placeholder="Emrinizdeyim, Efendim" onkeydown="if (event.key === 'Enter') sendCmd()">
-    <button type="button" onclick="sendCmd()">➤</button>
+  <div class="yaz komut">
+    <input type="text" id="cmdInput" placeholder="Komut yazın..." onkeydown="if (event.key === 'Enter') sendCmd()">
+    <button type="button" aria-label="Mikrofon" onclick="startVoice('cmdInput')">🎤</button>
+    <button type="button" aria-label="Gardiyan" onclick="git('gardiyan.html')">🛡️</button>
+    <button type="button" aria-label="Kamera" onclick="calistir('tara')">📷</button>
+    <button type="button" aria-label="Ayarlar" onclick="git('ayarlar.html')">⚙️</button>
+    <button type="button" aria-label="Gönder" onclick="sendCmd()">︿</button>
   </div>
-  <nav class="dock"><a href="index.html" class="secili">🏠<small>Ana Ekran</small></a><a href="gardiyan.html">🛡️<small>Gardiyan</small></a><a href="guvenlik.html">🔒<small>Güvenlik</small></a><a href="ayarlar.html">⚙️<small>Ayarlar</small></a></nav>
 </div>
-<div class="levha" id="arama">
-  <h2>GOOGLE ARAMA <button type="button" onclick="levha('arama')">✕</button></h2>
-  <form onsubmit="googleSearch(event)">
-    <input type="text" id="gQuery" placeholder="Ne arayalım?">
-    <button class="genis">Ara</button>
-    <button type="button" class="genis" onclick="startVoice('gQuery')">🎤 Sesle söyle</button>
-  </form>
-</div>
-<div class="levha" id="gorevler">
-  <h2>GÖREVLER <button type="button" onclick="levha('gorevler')">✕</button></h2>
-  <div id="todoList"></div>
-  <button type="button" class="genis" onclick="addTodo()">+ Yeni görev</button>
 </div>
 <script src="sahne.js"></script>
+<script src="kartlar.js"></script>
 <script>
-    function saatYaz() {
-      var n = new Date();
-      document.getElementById('saat').textContent = n.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' }) + ' • ' +
-        n.toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', weekday: 'long' }).toLocaleUpperCase('tr-TR');
-    }
-    saatYaz();
-    setInterval(saatYaz, 15000);
-
-    // Telefon komutu çalıştırır, sonucu yazar ve seslendirir
-    function calistir(k) {
-      var d = document.getElementById('voiceStatus');
-      if (!window.AndroidSes) { d.textContent = 'Bu düğme yalnızca uygulamada çalışır.'; return; }
-      var c = AndroidSes.komut(k);
-      if (!c || c === '-') return;
-      d.textContent = c;
-      AndroidSes.konus(c, 1, 1);
-    }
-
-    var fenerAcik = false;
-    function fener() { fenerAcik = !fenerAcik; calistir(fenerAcik ? 'feneri aç' : 'feneri kapat'); }
-
-    // Görevler telefonda saklanır; dokununca tamamlanır, basılı tutunca silinir
-    var gorevler = [];
-    try { gorevler = JSON.parse(localStorage.getItem('sentinel_gorevler') || '[]'); } catch (e) {}
-    function gorevCiz() {
-      var l = document.getElementById('todoList');
-      l.textContent = gorevler.length ? '' : 'Henüz görev yok.';
-      gorevler.forEach(function (g, i) {
-        var satir = document.createElement('div');
-        satir.className = 'gorev' + (g.bitti ? ' bitti' : '');
-        var yazi = document.createElement('span');
-        yazi.textContent = g.ad;
-        satir.append(g.bitti ? '✅' : '⬜', yazi);
-        satir.onclick = function () { g.bitti = !g.bitti; gorevKaydet(); };
-        satir.oncontextmenu = function (e) { e.preventDefault(); gorevler.splice(i, 1); gorevKaydet(); };
-        l.appendChild(satir);
-      });
-    }
-    function gorevKaydet() {
-      try { localStorage.setItem('sentinel_gorevler', JSON.stringify(gorevler)); } catch (e) {}
-      gorevCiz();
-    }
-    function addTodo() {
-      var ad = prompt('Yeni görev yaz:');
-      if (ad) { gorevler.push({ ad: ad }); gorevKaydet(); }
-    }
-    gorevCiz();
-
-    function googleSearch(e) {
-      e.preventDefault();
-      var q = document.getElementById('gQuery').value.trim();
-      if (q) window.open('https://www.google.com/search?q=' + encodeURIComponent(q), '_blank');
-    }
     function sendCmd() {}
     function startVoice(targetId) {
       var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
       if (!SR) return alert('Tarayıcı ses tanımayı desteklemiyor.');
       var rec = new SR(), d = document.getElementById('voiceStatus');
       rec.lang = 'tr-TR';
+      window.__dinliyor = true;
       d.textContent = 'DİNLİYORUM...';
-      rec.onresult = function (e) {
-        document.getElementById(targetId).value = e.results[0][0].transcript;
-        d.textContent = 'SES ALGILAMA: AKTİF';
-      };
-      rec.onerror = function () { d.textContent = 'SES ALGILAMA: AKTİF'; };
+      var bitti = function () { window.__dinliyor = false; d.textContent = 'SES ALGILAMA: AKTİF'; };
+      rec.onresult = function (e) { bitti(); document.getElementById(targetId).value = e.results[0][0].transcript; };
+      rec.onerror = bitti;
       rec.start();
     }
 </script>
