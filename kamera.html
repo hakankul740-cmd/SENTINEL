@@ -37,6 +37,29 @@ var soket = null, hazir = false, canli = false, canliKapali = false, modelNo = 0
 var mikrofon = null, girisCtx = null, cikisCtx = null, kaynaklar = [], calmaSonu = 0, turSuruyor = false;
 var kareZamani = null, oncekiIz = null, sonKonusma = 0, sonAnlatim = 0, baslangic = 0, duyulan = '', soylenen = '';
 
+// Sensör hazır olmadan kare gönderilmez (ilk karede siyah ekran gitmesin)
+var goruntuHazir = false, siyahSayisi = 0;
+function uyu(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+async function goruntuBekle(no) {
+  if (v.readyState < 1) await new Promise(function (r) { v.onloadedmetadata = r; setTimeout(r, 3000); });
+  try { await v.play(); } catch (e) {}
+  for (var i = 0; i < 60 && no === nesil && v.readyState < 4; i++) await uyu(100);
+  await uyu(800); // lens ışığı ve odağı ayarlasın
+  if (no !== nesil) return;
+  goruntuHazir = true;
+  kareGonder();
+}
+// Kare boş ya da simsiyahsa true. Lens gerçekten kapalıysa 10 denemeden sonra yine de gönderilir
+function siyahBekle() {
+  var t = document.createElement('canvas'); t.width = t.height = 16;
+  var x = t.getContext('2d'); x.drawImage(v, 0, 0, 16, 16);
+  var p = x.getImageData(0, 0, 16, 16).data;
+  for (var i = 0; i < p.length; i += 4) {
+    if (Math.max(p[i], p[i + 1], p[i + 2]) > 16) { siyahSayisi = 0; return false; }
+  }
+  return siyahSayisi++ < 10;
+}
+
 function mod(t) { document.getElementById('mod').textContent = t; }
 function b64(u8) {
   var s = '';
@@ -135,7 +158,7 @@ function akisBaslat() {
   girisCtx = new AudioContext({ sampleRate: 16000 });
   var giris = girisCtx.createMediaStreamSource(mikrofon), isle = girisCtx.createScriptProcessor(2048, 1, 1);
   isle.onaudioprocess = function (e) {
-    if (!hazir || durdu || turSuruyor || konusuyor()) return; // kendi sesini duymasın
+    if (!hazir || !goruntuHazir || durdu || turSuruyor || konusuyor()) return; // kendi sesini duymasın
     var f = e.inputBuffer.getChannelData(0), i16 = new Int16Array(f.length);
     for (var i = 0; i < f.length; i++) i16[i] = Math.max(-1, Math.min(1, f[i])) * 32767;
     gonder({ realtimeInput: { audio: { data: b64(new Uint8Array(i16.buffer)), mimeType: 'audio/pcm;rate=' + girisCtx.sampleRate } } });
@@ -146,11 +169,12 @@ function akisBaslat() {
 }
 
 function kareGonder() {
-  if (!hazir || durdu || !akis || !v.videoWidth) return;
+  if (!hazir || !goruntuHazir || durdu || !akis || !v.videoWidth) return;
   if (Date.now() - baslangic > 5 * 60000) {
     duraklat(true); yazi.textContent = 'Kota ve pil için beş dakikada durdurdum. Devam için düğmeye basın.';
     return;
   }
+  if (siyahBekle()) { setTimeout(kareGonder, 300); return; }
   gonder({ realtimeInput: { video: { data: kare(), mimeType: 'image/jpeg' } } });
   // Sahne belirgin değiştiyse ve kimse konuşmuyorsa kendiliğinden anlatır
   var t = document.createElement('canvas'); t.width = t.height = 16;
@@ -203,7 +227,8 @@ async function basla() {
     akis = yeni;
     akis.getVideoTracks()[0].onended = function () { birak(); planlaAc(); };
     v.srcObject = akis;
-    v.play().catch(function () {});
+    goruntuHazir = false; siyahSayisi = 0;
+    goruntuBekle(no); // bağlantı kurulurken paralel bekler
     deneme = 0;
     if (S) S.ekranAcik(true);
     yazi.textContent = 'Bakıyorum...';
@@ -226,6 +251,7 @@ function birak() {
   canliBirak();
   if (akis) akis.getTracks().forEach(function (t) { t.onended = null; t.stop(); });
   akis = null;
+  goruntuHazir = false;
   if (S) S.ekranAcik(false);
 }
 function planla(ms) {
@@ -234,7 +260,8 @@ function planla(ms) {
 }
 function otomatik() {
   if (!akis) return;
-  if (mesgul || !v.videoWidth || (S && S.konusuyorMu())) return planla(400);
+  if (mesgul || !goruntuHazir || !v.videoWidth || (S && S.konusuyorMu())) return planla(300);
+  if (siyahBekle()) return planla(300);
   if (soruBekliyor) {
     var s = soruBekliyor;
     soruBekliyor = '';
@@ -316,7 +343,7 @@ document.getElementById('sor').onclick = function () {
   if (canli) { sustur(); turSuruyor = false; if (durdu) duraklat(false); yazi.textContent = 'Dinliyorum, sorun.'; return; }
   if (!S) return;
   var onceDurdu = durdu;
-  var hazirKare = akis && v.videoWidth ? kare() : null; // soru anındaki görüntü hazır beklesin
+  var hazirKare = akis && goruntuHazir && v.videoWidth ? kare() : null; // soru anındaki görüntü hazır beklesin
   duraklat(true);
   window.__ses = {
     onerror: function () { duraklat(onceDurdu); },
