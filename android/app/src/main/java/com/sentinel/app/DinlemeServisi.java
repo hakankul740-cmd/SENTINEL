@@ -302,7 +302,7 @@ public class DinlemeServisi extends Service implements Mikrofon.Dinleyen {
     }
 
     // Hemen yapılabilecek kısa komutlar için internete sorulmaz
-    private static final String KESIN = "(saat kaç|feneri (aç|kapat)|pil kaç|sesi (aç|kıs)|geri|ana ekrana dön|evet|hayır|iptal)";
+    private static final String KESIN = "(saat kaç|feneri (aç|kapat)|pil kaç|sesi (aç|kıs)|geri|ana ekrana dön|evet|hayır|iptal|(wifi|vayfay|bluetooth|blutut)( ayarları| ayarlarını)? (aç|kapat))";
 
     @Override
     public void duyuldu(String soz, byte[] ses) {
@@ -319,7 +319,8 @@ public class DinlemeServisi extends Service implements Mikrofon.Dinleyen {
             if (System.currentTimeMillis() >= komutSuresi) return;
             komut = soz;
         }
-        if (komut.matches(KESIN)) {
+        bip(); // söz bitti, işlem başlıyor
+        if (komut.matches(KESIN) || komutlar.bilinenAcma(komut)) {
             isle(komut);
             return;
         }
@@ -433,7 +434,7 @@ public class DinlemeServisi extends Service implements Mikrofon.Dinleyen {
     private void bip() {
         try {
             ToneGenerator t = new ToneGenerator(AudioManager.STREAM_MUSIC, 80);
-            t.startTone(ToneGenerator.TONE_PROP_BEEP, 150);
+            t.startTone(ToneGenerator.TONE_PROP_BEEP, 100);
             ana.postDelayed(t::release, 400);
         } catch (RuntimeException ignored) {
         }
@@ -462,7 +463,7 @@ public class DinlemeServisi extends Service implements Mikrofon.Dinleyen {
                     if (!bitti) soyle(ozet);
                 });
             }).start();
-        } else if (!sonuc.equals("-")) {
+        } else if (!sonuc.equals("-") && !(sonuc.equals(Komutlar.ACILDI) && !Settings.canDrawOverlays(this))) {
             // Onay sorulduysa uyandırma kelimesi olmadan cevap beklenir
             if (Komutlar.onayBekliyor()) komutSuresi = System.currentTimeMillis() + 15000;
             soyle(sonuc);
@@ -704,7 +705,7 @@ public class DinlemeServisi extends Service implements Mikrofon.Dinleyen {
     private String[] istek(String ad, String key, String soz, boolean arama) {
         HttpURLConnection h = null;
         try {
-            String talimat = "Sen Sentinel adlı sesli asistansın. Türkçe, kısa ve doğal konuş, markdown kullanma. Kullanıcıya Efendim diye hitap et; kısa, net, zeki ve hafif esprili cevap ver. "
+            String talimat = "Sen Sentinel adlı sesli asistansın. Türkçe, kısa ve doğal konuş, markdown kullanma. Kullanıcıya Efendim diye hitap et; kısa, net, zeki ve hafif esprili cevap ver. Ayrıntı istenmedikçe en fazla 2 cümle kur. "
                     + "Söz ses tanımadan geliyor, küçük hatalar olabilir. Kullanıcı telefonda bir işlem isterse "
                     + "yalnızca tek satır 'KOMUT: ...' yaz. Kalıplar: 'youtube aç', 'feneri aç', 'feneri kapat', "
                     + "'7:30 alarm kur', '5 dakikalık zamanlayıcı kur', 'sesi aç', 'sesi yüzde 50 yap', "

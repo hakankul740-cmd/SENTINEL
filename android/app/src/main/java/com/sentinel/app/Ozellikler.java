@@ -172,7 +172,7 @@ final class Ozellikler {
             }
             String r = k.calistir(adim);
             if (r == null) b.append(adim).append(" adımını anlayamadım. ");
-            else if (!r.equals("-") && !r.equals(Komutlar.KAMERA) && !r.startsWith(OZET)) b.append(r).append(' ');
+            else if (!r.equals("-") && !r.equals(Komutlar.KAMERA) && !r.equals(Komutlar.ACILDI) && !r.startsWith(OZET)) b.append(r).append(' ');
         }
         return b.length() == 0 ? "-" : b.toString();
     }

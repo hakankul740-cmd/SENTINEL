@@ -520,7 +520,8 @@ public class MainActivity extends Activity {
         servise(DinlemeServisi.BEKLET); // mikrofonu Google penceresine bırak
         Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "tr-TR");
+                .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "tr-TR")
+                .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 500);
         try {
             startActivityForResult(i, SES_ISTEGI);
         } catch (ActivityNotFoundException e) {

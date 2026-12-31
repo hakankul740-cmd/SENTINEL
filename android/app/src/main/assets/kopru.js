@@ -52,10 +52,27 @@
   // Ana ekranda mikrofonla söylenen söz otomatik gönderilir
   var dinle = window.startVoice;
   if (dinle) window.startVoice = function (hedef) { window.__hedef = hedef; dinle(hedef); };
+  // Konuşma bitince kısa onay tonu
+  var sesOrtami;
+  function onayTonu() {
+    try {
+      sesOrtami = sesOrtami || new (window.AudioContext || window.webkitAudioContext)();
+      sesOrtami.resume();
+      var o = sesOrtami.createOscillator(), g = sesOrtami.createGain(), t = sesOrtami.currentTime;
+      o.frequency.value = 880;
+      g.gain.setValueAtTime(0.15, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.09);
+      o.connect(g);
+      g.connect(sesOrtami.destination);
+      o.start(t);
+      o.stop(t + 0.1);
+    } catch (e) {}
+  }
   window.__sesSonucu = function (metin) {
     var r = window.__ses;
     if (!r) return;
     if (metin === null) { if (r.onerror) r.onerror(); return; }
+    onayTonu();
     r.onresult({ results: [[{ transcript: metin }]] });
     if (window.__hedef === 'cmdInput') window.sendCmd();
   };

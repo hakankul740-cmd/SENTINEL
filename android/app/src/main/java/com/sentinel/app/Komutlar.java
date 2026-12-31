@@ -49,6 +49,7 @@ import java.util.regex.Pattern;
 /** Türkçe telefon komutları. Komut değilse null döner. */
 final class Komutlar {
     static final String KAMERA = "kamera";
+    static final String ACILDI = "Açıyorum, Efendim.";
     private static final Locale TR = new Locale("tr", "TR");
     private final Context c;
 
@@ -69,6 +70,19 @@ final class Komutlar {
 
     static synchronized boolean onayBekliyor() {
         return bekleyen != null && System.currentTimeMillis() < bekleyenSuresi;
+    }
+
+    /** "<yüklü uygulamanın tam adı> aç" sözü internete sorulmadan hemen çalıştırılabilir. */
+    boolean bilinenAcma(String soz) {
+        Matcher m = Pattern.compile("(.+?)( uygulamasını| uygulamayı)? aç").matcher(sade(soz));
+        if (!m.matches()) return false;
+        String hedef = duz(m.group(1));
+        PackageManager pm = c.getPackageManager();
+        Intent ana = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+        for (ResolveInfo r : pm.queryIntentActivities(ana, 0)) {
+            if (duz(r.loadLabel(pm).toString()).equals(hedef)) return true;
+        }
+        return false;
     }
 
     /** Yapay zekadan gelen komut onay yerine geçemez. */
@@ -619,18 +633,18 @@ final class Komutlar {
         if (ad.startsWith("wi") || ad.equals("vayfay") || ad.equals("internet")) {
             ac(new Intent(Build.VERSION.SDK_INT >= 29
                     ? Settings.Panel.ACTION_INTERNET_CONNECTIVITY : Settings.ACTION_WIFI_SETTINGS));
-            return "İnternet panelini açtım. Wi-Fi'ye dokunmanız yeterli.";
+            return "İnternet paneli açılıyor, Efendim. Wi-Fi'ye dokunmanız yeterli.";
         }
         if (ad.startsWith("blu")) {
             if (ac) {
                 try { // sistem "Bluetooth açılsın mı?" diye sorar
                     ac(new Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE));
-                    return "Bluetooth için onay penceresini açtım.";
+                    return "Bluetooth için onay penceresi açılıyor, Efendim.";
                 } catch (SecurityException | ActivityNotFoundException ignored) {
                 }
             }
             ac(new Intent(Settings.ACTION_BLUETOOTH_SETTINGS));
-            return "Bluetooth ayarlarını açtım.";
+            return "Bluetooth ayarları açılıyor, Efendim.";
         }
         ac(new Intent(ad.equals("mobil veri") ? Settings.ACTION_DATA_ROAMING_SETTINGS
                 : ad.equals("uçak modu") ? Settings.ACTION_AIRPLANE_MODE_SETTINGS
@@ -800,6 +814,6 @@ final class Komutlar {
         if (!acilsin) return kapat(paket, ad);
         ayar().edit().putString("son_uygulama", paket).apply();
         ac(pm.getLaunchIntentForPackage(paket));
-        return "-";
+        return ACILDI;
     }
 }
