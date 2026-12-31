@@ -20,7 +20,9 @@ html,body{width:100%;height:100%;overflow:hidden;background:#02060f;color:#eafaf
 .sutun.sol{left:6px}.sutun.sag{right:6px}
 .kart{position:relative;padding:8px;font-size:9.5px;line-height:1.45;color:#dff6ff;background:rgba(5,24,36,var(--glass-alpha));backdrop-filter:blur(var(--blur));border:1px solid color-mix(in srgb,var(--accent) calc(var(--border-alpha) * 100%),transparent);border-radius:4px 14px 4px 14px;box-shadow:0 0 10px color-mix(in srgb,var(--accent) 22%,transparent)}
 .kart::before{content:"";position:absolute;top:-1px;left:22%;right:22%;height:3px;background:var(--accent);box-shadow:0 0 8px var(--accent)}
-.sol .kart{transform:rotateY(5deg)}.sag .kart{transform:rotateY(-5deg)}
+/* Menüler ortadaki karaktere doğru eğimli */
+.sol .kart,.col-left .card{transform:perspective(320px) rotateY(17deg);transform-origin:left center}
+.sag .kart,.col-right .card{transform:perspective(320px) rotateY(-17deg);transform-origin:right center}
 .kart h3{font-size:8.5px;letter-spacing:.5px;color:var(--accent);margin-bottom:4px;display:flex;justify-content:space-between;align-items:center;gap:4px}
 .kart h3 button{background:none;border:0;color:var(--accent);font-size:17px;line-height:10px;padding:0 4px}
 .ortali{text-align:center}.ortali h3{justify-content:center}

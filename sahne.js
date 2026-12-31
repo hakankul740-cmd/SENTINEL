@@ -9,10 +9,10 @@
   if (ayar.glassBlur !== undefined) kok.setProperty('--blur', ayar.glassBlur + 'px');
   if (ayar.glassAlpha !== undefined) kok.setProperty('--glass-alpha', ayar.glassAlpha);
 
-  // Karakter videosu sessiz döner: sesi mikrofona karışmasın. Oynamaya başlamadan görünmez
+  // Karakter videosu sesli döner; dinlerken ve konuşurken susar. Oynamaya başlamadan görünmez
   var v = document.createElement('video');
   v.id = 'sahne';
-  v.muted = v.loop = v.autoplay = v.playsInline = true;
+  v.loop = v.autoplay = v.playsInline = true;
   v.addEventListener('playing', function () { v.classList.add('hazir'); });
   v.src = govde.dataset.video;
   // Video gecikse ya da takılsa da arka plan siyah kalmasın
@@ -25,8 +25,21 @@
     if (takildi >= 3) { takildi = 0; v.classList.remove('hazir'); v.load(); }
     if (v.paused) v.play().catch(function () {});
   }, 1000);
+  v.muted = !!(govde.dataset.giris && window.__ilkAcilis);
   govde.prepend(v);
-  v.play().catch(function () {});
+  var engelli = false; // tarayıcı sesli oynatmaya dokunmadan izin vermediyse
+  v.play().catch(function () {
+    engelli = true;
+    v.muted = true;
+    v.play().catch(function () {});
+    document.addEventListener('click', function () { engelli = false; }, { once: true, capture: true });
+  });
+  // Mikrofon dinlerken, asistan konuşurken ve açılış videosu oynarken karakter sesi susar
+  setInterval(function () {
+    var s = window.AndroidSes;
+    v.muted = engelli || !!window.__dinliyor || !!window.__konusuyor || !!(s && s.konusuyorMu && s.konusuyorMu()) ||
+      !!document.getElementById('giris');
+  }, 150);
   document.addEventListener('visibilitychange', function () { if (!document.hidden) v.play().catch(function () {}); });
 
   // Açılış videosu yalnızca uygulama ilk açıldığında
