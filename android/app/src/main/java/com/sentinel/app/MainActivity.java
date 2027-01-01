@@ -291,7 +291,31 @@ public class MainActivity extends Activity {
 
             @JavascriptInterface
             public void vtAnahtar(String key) {
-                Kasa.sakla(MainActivity.this, "vt", key);
+                String temiz = key.replaceAll("[^A-Za-z0-9]", ""); // kopyalarken gelen boşluk ve tırnaklar
+                Kasa.sakla(MainActivity.this, "vt", temiz);
+                vtSina();
+            }
+
+            @JavascriptInterface
+            public boolean vtKayitli() {
+                return !Kasa.al(MainActivity.this, "vt").isEmpty();
+            }
+
+            /** Kayıtlı anahtarla VirusTotal'a bağlanmayı dener. */
+            @JavascriptInterface
+            public void vtSina() {
+                new Thread(() -> {
+                    String sonuc = Guvenlik.vtSina(MainActivity.this);
+                    sayfayaYaz("__vt", sonuc);
+                }).start();
+            }
+
+            @JavascriptInterface
+            public void dnsSina() {
+                new Thread(() -> {
+                    String sonuc = Guvenlik.dnsSina(MainActivity.this);
+                    sayfayaYaz("__dns", sonuc);
+                }).start();
             }
 
             @JavascriptInterface
@@ -526,6 +550,11 @@ public class MainActivity extends Activity {
                 })
                 .setNegativeButton("Şimdi değil", null)
                 .show();
+    }
+
+    private void sayfayaYaz(String islev, String metin) {
+        String js = "window." + islev + " && window." + islev + "(" + JSONObject.quote(metin) + ");";
+        runOnUiThread(() -> web.evaluateJavascript(js, null));
     }
 
     private void servise(String is) {

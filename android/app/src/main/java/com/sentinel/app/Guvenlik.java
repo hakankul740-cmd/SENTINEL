@@ -332,4 +332,56 @@ final class Guvenlik {
         }
         return b.length() == 0 ? null : b.toString();
     }
+
+    /** Anahtarı herkesçe bilinen zararsız deneme dosyasının (EICAR) özetiyle sorgular. */
+    static String vtSina(Context c) {
+        String key = Kasa.al(c, "vt");
+        if (key.isEmpty()) return "Anahtar kayıtlı değil.";
+        java.net.HttpURLConnection h = null;
+        try {
+            h = (java.net.HttpURLConnection) new java.net.URL("https://www.virustotal.com/api/v3/files/"
+                    + "275a021bbfb6489e54d471899f7db9d1663fc695ec2fe2a2c4538aabf651fd0f").openConnection();
+            h.setConnectTimeout(10000);
+            h.setReadTimeout(10000);
+            h.setRequestProperty("x-apikey", key);
+            int kod = h.getResponseCode();
+            if (kod == 200) return "✅ Anahtar kayıtlı, VirusTotal bağlantısı çalışıyor.";
+            if (kod == 401) return "❌ Anahtar yanlış (401). " + key.length() + " karakter kaydedildi; "
+                    + "VirusTotal anahtarı 64 karakterdir.";
+            if (kod == 403) return "❌ VirusTotal hesabı onaylanmamış ya da yetkisiz (403). E-postanızı doğrulayın.";
+            if (kod == 429) return "⚠️ Anahtar kayıtlı ama sorgu sınırı doldu (429). Biraz sonra deneyin.";
+            return "❌ VirusTotal cevabı: " + kod;
+        } catch (Exception e) {
+            return "❌ Anahtar kayıtlı ama VirusTotal'a ulaşılamadı: " + e.getClass().getSimpleName();
+        } finally {
+            if (h != null) h.disconnect();
+        }
+    }
+
+    /** Engellenen alan adları 0.0.0.0 döner ya da hiç çözülmez. */
+    private static boolean engelli(String ad) {
+        try {
+            return java.net.InetAddress.getByName(ad).isAnyLocalAddress();
+        } catch (java.net.UnknownHostException e) {
+            return true;
+        }
+    }
+
+    /** Zararlı site engellemenin gerçekten çalışıp çalışmadığını Cloudflare'in deneme adresleriyle ölçer. */
+    static String dnsSina(Context c) {
+        String dns = "";
+        if (android.os.Build.VERSION.SDK_INT >= 28) {
+            android.net.ConnectivityManager ag = (android.net.ConnectivityManager)
+                    c.getSystemService(Context.CONNECTIVITY_SERVICE);
+            android.net.LinkProperties l = ag.getLinkProperties(ag.getActiveNetwork());
+            if (l != null && l.getPrivateDnsServerName() != null) dns = l.getPrivateDnsServerName();
+        }
+        String ayar = "Telefondaki Özel DNS: " + (dns.isEmpty() ? "AYARLI DEĞİL" : dns) + ". ";
+        if (engelli("one.one.one.one")) return "❌ " + ayar + "İnternete ya da DNS sunucusuna ulaşılamıyor.";
+        boolean zararli = engelli("malware.testcategory.com");
+        boolean yetiskin = engelli("nudity.testcategory.com");
+        if (!zararli) return "❌ " + ayar + "Zararlı site deneme adresi ENGELLENMEDİ. Koruma çalışmıyor.";
+        return "✅ " + ayar + "Zararlı yazılım adresleri engelleniyor. Yetişkin siteleri "
+                + (yetiskin ? "de engelleniyor." : "engellenmiyor (bunun için family.cloudflare-dns.com).");
+    }
 }

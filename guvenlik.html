@@ -51,10 +51,14 @@ input[type=password]{width:100%;margin-top:8px;padding:12px;border-radius:10px;b
 <button id="sec">📄 Dosya Seç ve Kontrol Et</button><div id="dosya"></div>
 <button id="koru">İndirilenler korumasını aç</button><small id="koruDurum"></small>
 <input type="password" id="vt" placeholder="VirusTotal API anahtarı (isteğe bağlı)">
-<button id="vtKaydet">Anahtarı kaydet</button></section>
+<button id="vtKaydet">Kaydet ve bağlantıyı sına</button><small id="vtDurum"></small></section>
 <section><h3>ZARARLI SİTE ENGELLEME</h3>
-<small>Bağlantı ayarlarında "Özel DNS" bölümüne şunu yazın: <b>security.cloudflare-dns.com</b></small>
-<button id="dns">Bağlantı ayarlarını aç</button></section>
+<small>Bağlantı ayarlarında "Özel DNS" bölümüne şunlardan birini yazıp kaydedin:<br>
+• <b>security.cloudflare-dns.com</b>: bilinen zararlı ve dolandırıcı siteler<br>
+• <b>family.cloudflare-dns.com</b>: bunlara ek olarak yetişkin siteleri<br>
+Chrome'da Ayarlar › Gizlilik ve güvenlik › "Güvenli DNS kullan" kapalı olmalı, yoksa bu ayarı atlayabilir. Yalnızca listede bilinen siteler engellenir.</small>
+<button id="dns">Bağlantı ayarlarını aç</button>
+<button id="dnsSina">Korumayı sına</button><small id="dnsDurum"></small></section>
 <section><h3>BİLDİRİMLERİ SESLİ OKU</h3>
 <label><input type="checkbox" id="bil"> Gelen bildirimleri oku</label>
 <small id="bilDurum"></small></section>
@@ -128,7 +132,16 @@ el('oto').onchange = function () { S && S.otoTarama(el('oto').checked); };
 el('dns').onclick = function () { S && S.dnsAyari(); };
 el('sec').onclick = function () { S && S.dosyaSec(); };
 el('koru').onclick = function () { if (S) { S.korumaAc(); koruma(); } };
-el('vtKaydet').onclick = function () { if (S) { S.vtAnahtar(el('vt').value.trim()); el('vt').value = ''; el('vtKaydet').textContent = 'Kaydedildi'; } };
+window.__vt = function (t) { el('vtDurum').textContent = t; };
+window.__dns = function (t) { el('dnsDurum').textContent = t; };
+el('vtKaydet').onclick = function () {
+  if (!S) return;
+  var k = el('vt').value.trim();
+  el('vtDurum').textContent = 'Sınanıyor...';
+  if (k) { S.vtAnahtar(k); el('vt').value = ''; el('vt').placeholder = 'Anahtar kayıtlı (değiştirmek için yenisini yazın)'; }
+  else S.vtSina();
+};
+el('dnsSina').onclick = function () { if (S) { el('dnsDurum').textContent = 'Sınanıyor...'; S.dnsSina(); } };
 el('pil').onclick = function () { S && S.pilMuafiyeti(); };
 function durumlar() {
   var izin = S.bildirimIzniVar();
@@ -165,6 +178,7 @@ if (S) {
     S.paylasilaniTara();
   }
   el('oto').checked = S.otoAcik();
+  if (S.vtKayitli && S.vtKayitli()) el('vt').placeholder = 'Anahtar kayıtlı (değiştirmek için yenisini yazın)';
   if (location.hash === '#tam') tara(true, true, true);
   if (location.hash === '#ozel') el('ozel').scrollIntoView();
 }
