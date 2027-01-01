@@ -310,6 +310,14 @@
     function saveSettings(msg = "Ayarlar kaydedildi.") {
       const data = readForm();
       localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+      if (window.AndroidSes && AndroidSes.ayarYaz) {
+        AndroidSes.ayarYaz(JSON.stringify(data));
+        AndroidSes.ayarla(String(data.geminiKey || "").replace(/[^A-Za-z0-9._-]/g, ""), data.geminiModel);
+      }
+      const btn = document.getElementById("saveBtn");
+      btn.textContent = "✅ Kaydedildi";
+      clearTimeout(window.__kayitYazi);
+      window.__kayitYazi = setTimeout(() => { btn.textContent = "💾 Kaydet"; }, 2000);
       applyVisuals(data);
       const s = document.getElementById("saveStatus");
       s.textContent = msg;
@@ -407,6 +415,8 @@
     });
 
     loadSettings();
+    // Kaydet'e basmadan çıkılırsa değişiklikler kaybolmasın
+    document.querySelector(".hud-columns").addEventListener("change", () => saveSettings("Kaydedildi."));
   </script>
 <script src="sahne.js"></script>
 </body>

@@ -16,7 +16,6 @@ import android.provider.OpenableColumns;
 import android.os.Build;
 import android.provider.Settings;
 import android.net.Uri;
-import android.speech.tts.TextToSpeech;
 import android.os.Bundle;
 import android.speech.RecognizerIntent;
 import android.webkit.JavascriptInterface;
@@ -52,8 +51,8 @@ public class MainActivity extends Activity {
     private static final int OTOMASYON_ISTEGI = 7;
     private static final int DUVAR_ISTEGI = 5;
     private static final int DOSYA_ISTEGI = 6;
-    private TextToSpeech tts;
-    private boolean ttsHazir;
+    private Konusucu konusucu;
+    private float sonHiz = 1f, sonPerde = 1f;
     private Uri paylasilan;
     private PermissionRequest kameraTalebi;
     private String kopru = "";
@@ -68,12 +67,7 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         komutlar = new Komutlar(this);
-        tts = new TextToSpeech(this, durum -> {
-            if (durum == TextToSpeech.SUCCESS) {
-                tts.setLanguage(new Locale("tr", "TR"));
-                ttsHazir = true;
-            }
-        });
+        konusucu = new Konusucu(this);
         try (InputStream in = getAssets().open("kopru.js")) {
             kopru = new Scanner(in, "UTF-8").useDelimiter("\\A").next();
         } catch (IOException e) {
@@ -110,7 +104,7 @@ public class MainActivity extends Activity {
 
             @JavascriptInterface
             public boolean konusuyorMu() {
-                return ttsHazir && tts.isSpeaking();
+                return konusucu.konusuyorMu();
             }
 
             @JavascriptInterface
@@ -159,32 +153,23 @@ public class MainActivity extends Activity {
 
             @JavascriptInterface
             public void konus(String metin, float hiz, float perde) {
-                runOnUiThread(() -> {
-                    if (!ttsHazir) {
-                        Toast.makeText(MainActivity.this, metin, Toast.LENGTH_LONG).show();
-                        return;
-                    }
-                    SharedPreferences a = getSharedPreferences(DinlemeServisi.AYAR, MODE_PRIVATE);
-                    tts.setSpeechRate(hiz * a.getFloat("hiz", 1f));
-                    tts.setPitch(perde * a.getFloat("perde", 1f));
-                    Bundle ses = new Bundle();
-                    if (Ozellikler.gece(MainActivity.this)) {
-                        ses.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 0.4f);
-                        tts.setSpeechRate(hiz * a.getFloat("hiz", 1f) * 0.9f);
-                    }
-                    tts.speak(metin, TextToSpeech.QUEUE_FLUSH, ses, "cevap");
-                });
+                runOnUiThread(() -> seslendir(metin, hiz, perde, false));
             }
 
             /** Akan cevabın sonraki cümlesi: kesmeden sıraya ekler. */
             @JavascriptInterface
             public void konusEkle(String metin) {
-                runOnUiThread(() -> {
-                    if (!ttsHazir) return;
-                    Bundle ses = new Bundle();
-                    if (Ozellikler.gece(MainActivity.this)) ses.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 0.4f);
-                    tts.speak(metin, TextToSpeech.QUEUE_ADD, ses, "cevap");
-                });
+                runOnUiThread(() -> seslendir(metin, sonHiz, sonPerde, true));
+            }
+
+            @JavascriptInterface
+            public void ayarYaz(String json) {
+                Kasa.sakla(MainActivity.this, "ayar_yedek", json);
+            }
+
+            @JavascriptInterface
+            public String ayarOku() {
+                return Kasa.al(MainActivity.this, "ayar_yedek");
             }
 
             @JavascriptInterface
@@ -194,7 +179,7 @@ public class MainActivity extends Activity {
 
             @JavascriptInterface
             public void sus() {
-                runOnUiThread(() -> tts.stop());
+                runOnUiThread(() -> konusucu.sus());
             }
 
             @JavascriptInterface
@@ -513,6 +498,36 @@ public class MainActivity extends Activity {
                 .show();
     }
 
+    private void seslendir(String metin, float hiz, float perde, boolean ekle) {
+        sonHiz = hiz;
+        sonPerde = perde;
+        SharedPreferences a = getSharedPreferences(DinlemeServisi.AYAR, MODE_PRIVATE);
+        boolean gece = Ozellikler.gece(this);
+        konusucu.konus(metin, hiz * a.getFloat("hiz", 1f) * (gece ? 0.9f : 1f), perde * a.getFloat("perde", 1f),
+                gece ? 0.4f : 1f, ekle);
+    }
+
+    // Widget'taki hava durumu için şehir bir kez sorulur
+    private void sehirSor() {
+        SharedPreferences a = getSharedPreferences(DinlemeServisi.AYAR, MODE_PRIVATE);
+        if (!a.getString("sehir", "").isEmpty() || a.getBoolean("sehir_soruldu", false)) return;
+        a.edit().putBoolean("sehir_soruldu", true).apply();
+        android.widget.EditText kutu = new android.widget.EditText(this);
+        kutu.setSingleLine();
+        kutu.setHint("Örnek: İzmir");
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("Hava durumu için şehriniz")
+                .setView(kutu)
+                .setPositiveButton("Kaydet", (d, w) -> {
+                    String s = kutu.getText().toString().trim();
+                    if (s.isEmpty()) return;
+                    a.edit().putString("sehir", s).apply();
+                    SentinelWidget.yenile(this);
+                })
+                .setNegativeButton("Şimdi değil", null)
+                .show();
+    }
+
     private void servise(String is) {
         if (DinlemeServisi.calisiyor) startService(new Intent(this, DinlemeServisi.class).setAction(is));
     }
@@ -658,7 +673,7 @@ public class MainActivity extends Activity {
     }
 
     private void sesDinle() {
-        tts.stop();
+        konusucu.sus();
         servise(DinlemeServisi.BEKLET); // mikrofonu Google penceresine bırak
         Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
@@ -740,7 +755,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
-        tts.shutdown();
+        konusucu.kapat();
         if (tanima != null) tanima.destroy();
         super.onDestroy();
     }
@@ -764,6 +779,8 @@ public class MainActivity extends Activity {
         web.evaluateJavascript("window.__sahneDevam && window.__sahneDevam()", null);
         web.evaluateJavascript("window.__devam && window.__devam()", null);
         dinlemeyiBaslat();
+        sehirSor();
+        SentinelWidget.yenile(this);
         gelenKomut();
     }
 

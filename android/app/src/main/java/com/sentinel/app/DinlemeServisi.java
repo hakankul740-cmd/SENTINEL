@@ -617,7 +617,7 @@ public class DinlemeServisi extends Service implements Mikrofon.Dinleyen {
         ana.removeCallbacks(konusmaZamanAsimi);
         ana.postDelayed(konusmaZamanAsimi, 40000 + metin.length() * 120L);
         new Thread(() -> {
-            byte[] pcm = geminiSesi(metin);
+            byte[] pcm = geminiSesi(this, metin);
             if (pcm == null) {
                 ana.post(() -> {
                     bildirimGoster("Ses çıkarılamadı. Cevap: " + metin);
@@ -636,12 +636,12 @@ public class DinlemeServisi extends Service implements Mikrofon.Dinleyen {
         }).start();
     }
 
-    private byte[] geminiSesi(String metin) {
-        String key = Kasa.al(this, "key");
+    static byte[] geminiSesi(Context c, String metin) {
+        String key = Kasa.al(c, "key");
         if (key.isEmpty()) return null;
         HttpURLConnection h = null;
         try {
-            String ses = getSharedPreferences(AYAR, MODE_PRIVATE).getString("ses", "Kore");
+            String ses = c.getSharedPreferences(AYAR, Context.MODE_PRIVATE).getString("ses", "Kore");
             JSONObject govde = new JSONObject()
                     .put("contents", new JSONArray().put(parca(metin).put("role", "user")))
                     .put("generationConfig", new JSONObject()

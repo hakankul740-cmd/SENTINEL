@@ -50,7 +50,7 @@ public class SentinelWidget extends AppWidgetProvider {
         ciz(c, yonetici, kimlikler, p.getString("widget_hava", ""));
         String sehir = p.getString("sehir", "");
         if (sehir.isEmpty()) {
-            ciz(c, yonetici, kimlikler, "Şehir yok\n\"şehrim İzmir\" deyin");
+            ciz(c, yonetici, kimlikler, "Şehir yok\nuygulamayı açın");
             return;
         }
         PendingResult bekle = goAsync();
@@ -59,6 +59,8 @@ public class SentinelWidget extends AppWidgetProvider {
             if (yazi != null) {
                 p.edit().putString("widget_hava", yazi).apply();
                 ciz(c, yonetici, kimlikler, yazi);
+            } else if (p.getString("widget_hava", "").isEmpty()) {
+                ciz(c, yonetici, kimlikler, "Hava alınamadı\n" + sehir);
             }
             bekle.finish();
         }).start();
@@ -71,8 +73,8 @@ public class SentinelWidget extends AppWidgetProvider {
         v.setOnClickPendingIntent(R.id.widget_saat_kutu, PendingIntent.getActivity(c, 12,
                 new Intent(AlarmClock.ACTION_SHOW_ALARMS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                 PendingIntent.FLAG_IMMUTABLE));
-        v.setOnClickPendingIntent(R.id.widget_hava, PendingIntent.getBroadcast(c, 13,
-                new Intent(c, SentinelWidget.class).setAction(HAVA), PendingIntent.FLAG_IMMUTABLE));
+        v.setOnClickPendingIntent(R.id.widget_hava, PendingIntent.getActivity(c, 13, havaUygulamasi(c),
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
         // Mikrofon izni henüz yoksa bir kez uygulama açılıp izin istenir
         boolean izin = c.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
         v.setOnClickPendingIntent(R.id.widget_mikrofon, izin
@@ -87,6 +89,31 @@ public class SentinelWidget extends AppWidgetProvider {
         Intent i = new Intent(c, MainActivity.class).setAction(is)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         return PendingIntent.getActivity(c, no, i, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+    }
+
+    /** Telefonun hava durumu uygulaması; bulunamazsa tarayıcıda arama. */
+    private static Intent havaUygulamasi(Context c) {
+        PackageManager pm = c.getPackageManager();
+        Intent i = null;
+        for (String paket : new String[]{"com.sec.android.daemonapp", "com.google.android.apps.weather"}) {
+            if (i == null) i = pm.getLaunchIntentForPackage(paket);
+        }
+        if (i == null) {
+            Intent hepsi = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+            for (android.content.pm.ResolveInfo r : pm.queryIntentActivities(hepsi, 0)) {
+                String ad = r.loadLabel(pm).toString().toLowerCase(new java.util.Locale("tr", "TR"));
+                if (ad.startsWith("hava") || ad.contains("weather")) {
+                    i = pm.getLaunchIntentForPackage(r.activityInfo.packageName);
+                    break;
+                }
+            }
+        }
+        if (i == null) {
+            String sehir = c.getSharedPreferences(DinlemeServisi.AYAR, Context.MODE_PRIVATE).getString("sehir", "");
+            i = new Intent(Intent.ACTION_VIEW,
+                    Uri.parse("https://www.google.com/search?q=" + Uri.encode("hava durumu " + sehir)));
+        }
+        return i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
     }
 
     private static String hava(String sehir) {

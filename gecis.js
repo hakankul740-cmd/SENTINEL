@@ -4,6 +4,14 @@
   try { ilk = !sessionStorage.getItem('sentinel_acildi'); sessionStorage.setItem('sentinel_acildi', '1'); } catch (e) {}
   window.__ilkAcilis = ilk;
 
+  // Tarayıcı kaydı silinmişse ayarları telefondaki kopyadan geri yükle
+  try {
+    if (!localStorage.getItem('gardiyan_settings_v1') && window.AndroidSes && AndroidSes.ayarOku) {
+      var yedek = AndroidSes.ayarOku();
+      if (yedek) localStorage.setItem('gardiyan_settings_v1', yedek);
+    }
+  } catch (e) {}
+
   var adlar = { gardiyan: 'GARDİYAN', ayarlar: 'AYARLAR', guvenlik: 'GÜVENLİK', kamera: 'CANLI TARAMA' };
   function ad(url) { var m = /(gardiyan|ayarlar|guvenlik|kamera)\.html/.exec(url); return m ? adlar[m[1]] : 'ANA EKRAN'; }
 
