@@ -57,6 +57,33 @@ final class Komutlar {
         this.c = c;
     }
 
+    private static volatile boolean muzikAcik;
+    private static volatile long muzikBasladi;
+
+    static void muzikDurumu(boolean acik) {
+        muzikAcik = acik;
+        muzikBasladi = acik ? System.currentTimeMillis() : 0;
+    }
+
+    /** Başka bir uygulama müzik çalıyor mu? Bildirim erişimi varsa canlı bakılır, yoksa son bilinen durum. */
+    static boolean muzikCaliyor(Context c) {
+        try {
+            android.media.session.MediaSessionManager m = (android.media.session.MediaSessionManager)
+                    c.getSystemService(Context.MEDIA_SESSION_SERVICE);
+            for (android.media.session.MediaController k : m.getActiveSessions(
+                    new android.content.ComponentName(c, BildirimServisi.class))) {
+                android.media.session.PlaybackState d = k.getPlaybackState();
+                if (d == null || c.getPackageName().equals(k.getPackageName())) continue;
+                if (d.getState() == android.media.session.PlaybackState.STATE_PLAYING
+                        || d.getState() == android.media.session.PlaybackState.STATE_BUFFERING) return true;
+            }
+            // Müzik uygulaması açılırken kısa süre bekle
+            return System.currentTimeMillis() - muzikBasladi < 8000;
+        } catch (SecurityException e) {
+            return muzikAcik;
+        }
+    }
+
     static String sade(String s) {
         return s.toLowerCase(TR).replaceAll("[.,!?'’]", "").trim()
                 .replaceFirst("^(hey )?sentinel\\s*", "")
@@ -212,6 +239,7 @@ final class Komutlar {
         Matcher sehir = Pattern.compile("(?:benim )?şehrim (.+)").matcher(s);
         if (sehir.matches()) {
             ayar().edit().putString("sehir", sehir.group(1)).apply();
+            SentinelWidget.yenile(c);
             return "Şehrinizi kaydettim: " + sehir.group(1);
         }
         if (s.matches("günaydın( sentinel| nöbetçi)?")) return gunaydin();
@@ -608,6 +636,7 @@ final class Komutlar {
         Matcher cal = Pattern.compile("((.+) )?(çal|müzik aç)").matcher(s);
         if (cal.matches()) {
             String arama = cal.group(2) == null ? "" : cal.group(2).replaceFirst(" ?(şarkısını|şarkısı|müziği|müzik)$", "");
+            muzikDurumu(true);
             ac(new Intent(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH)
                     .putExtra(MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/*")
                     .putExtra(SearchManager.QUERY, arama));
@@ -658,6 +687,7 @@ final class Komutlar {
     }
 
     private String medya(AudioManager am, int tus) {
+        muzikDurumu(tus != KeyEvent.KEYCODE_MEDIA_PAUSE);
         am.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, tus));
         am.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, tus));
         return "-";

@@ -1,25 +1,82 @@
 <?xml version="1.0" encoding="utf-8"?>
-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#FF07121F">
+    android:orientation="horizontal"
+    android:baselineAligned="false">
 
     <ImageView
         android:id="@+id/widget_resim"
-        android:layout_width="match_parent"
+        android:layout_width="0dp"
         android:layout_height="match_parent"
+        android:layout_weight="1.7"
         android:contentDescription="Sentinel"
-        android:scaleType="centerCrop"
-        android:src="@drawable/widget_resim" />
+        android:scaleType="fitEnd"
+        android:src="@drawable/widget_kadin" />
 
-    <ImageView
-        android:id="@+id/widget_mikrofon"
-        android:layout_width="48dp"
-        android:layout_height="48dp"
-        android:layout_gravity="bottom|start"
-        android:layout_margin="8dp"
-        android:background="@drawable/widget_dugme"
-        android:contentDescription="Konuş"
-        android:padding="11dp"
-        android:src="@android:drawable/ic_btn_speak_now" />
-</FrameLayout>
+    <LinearLayout
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_weight="1"
+        android:gravity="center_horizontal"
+        android:orientation="vertical">
+
+        <LinearLayout
+            android:id="@+id/widget_saat_kutu"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_horizontal"
+            android:orientation="vertical"
+            android:paddingTop="8dp">
+
+            <TextClock
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:format12Hour="HH:mm"
+                android:format24Hour="HH:mm"
+                android:shadowColor="#FF00B8FF"
+                android:shadowRadius="8"
+                android:textColor="#FFFFFFFF"
+                android:textSize="28sp"
+                android:textStyle="bold" />
+
+            <TextClock
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:format12Hour="d MMM EEE"
+                android:format24Hour="d MMM EEE"
+                android:shadowColor="#FF000000"
+                android:shadowRadius="4"
+                android:textColor="#FFBDF3FF"
+                android:textSize="12sp" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/widget_hava"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:gravity="center"
+            android:shadowColor="#FF000000"
+            android:shadowRadius="4"
+            android:text="Hava durumu"
+            android:textColor="#FFFFFFFF"
+            android:textSize="14sp" />
+
+        <!-- Space widget içinde desteklenmiyor -->
+        <FrameLayout
+            android:layout_width="1dp"
+            android:layout_height="0dp"
+            android:layout_weight="1" />
+
+        <ImageView
+            android:id="@+id/widget_mikrofon"
+            android:layout_width="60dp"
+            android:layout_height="60dp"
+            android:layout_marginBottom="10dp"
+            android:background="@drawable/widget_dugme"
+            android:contentDescription="Konuş"
+            android:padding="15dp"
+            android:src="@android:drawable/ic_btn_speak_now" />
+    </LinearLayout>
+</LinearLayout>

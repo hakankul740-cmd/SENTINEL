@@ -55,6 +55,7 @@ public class DinlemeServisi extends Service implements Mikrofon.Dinleyen {
     static final String DURDUR = "durdur";
     static final String BEKLET = "beklet";
     static final String DEVAM = "devam";
+    static final String SIMDI = "simdi"; // widget mikrofonu
     static final String AYAR = "sentinel";
     private static final int BILDIRIM = 1;
 
@@ -199,6 +200,16 @@ public class DinlemeServisi extends Service implements Mikrofon.Dinleyen {
             if (!bekletildi && !konusuyor && !sira.isEmpty()) soyle(sira.poll());
             return START_NOT_STICKY;
         }
+        if (SIMDI.equals(is)) {
+            bildirimGoster("Dinliyorum...");
+            // Arka plan dinleme kapalıysa bu tek seferlik: cevaptan sonra servis kapanır
+            tekSefer = !getSharedPreferences(AYAR, MODE_PRIVATE).getBoolean("dinle", true);
+            simdiDinle();
+            if (tekSefer || model != null) return START_NOT_STICKY;
+        } else {
+            tekSefer = false;
+            ana.removeCallbacks(bosKapat);
+        }
         bildirimGoster("Hazırlanıyor...");
         otomasyon.baslat();
         ana.removeCallbacks(nobet);
@@ -215,6 +226,94 @@ public class DinlemeServisi extends Service implements Mikrofon.Dinleyen {
         return START_NOT_STICKY;
     }
 
+    private android.speech.SpeechRecognizer simdi;
+    private boolean tekSefer, simdiDinliyor;
+    private long sonIs;
+
+    /** Widget'tan: uyandırma kelimesi beklemeden bir komut dinler. */
+    private void simdiDinle() {
+        if (simdiDinliyor) return;
+        if (!android.speech.SpeechRecognizer.isRecognitionAvailable(this)) {
+            soyle("Telefonda ses tanıma bulunamadı.");
+            bosBekle();
+            return;
+        }
+        simdiDinliyor = true;
+        bekletildi = false;
+        sira.clear();
+        if (tts != null) tts.stop();
+        konusuyor = false;
+        ana.removeCallbacks(konusmaZamanAsimi);
+        ana.removeCallbacks(bosKapat);
+        odakIste(); // çalan müzik dinlerken kısılsın
+        ana.removeCallbacks(mikrofonAc);
+        mikrofonKapat();
+        if (simdi != null) simdi.destroy();
+        simdi = android.speech.SpeechRecognizer.createSpeechRecognizer(this);
+        simdi.setRecognitionListener(new android.speech.RecognitionListener() {
+            private boolean oldu;
+
+            private void sonuc(Bundle b) {
+                if (oldu || bitti) return;
+                oldu = true;
+                simdiDinliyor = false;
+                odakBirak();
+                java.util.ArrayList<String> l = b == null ? null
+                        : b.getStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION);
+                duraklat();
+                if (l == null || l.isEmpty()) {
+                    soyle("Sizi duyamadım.");
+                } else {
+                    bildirimGoster("Duydum: " + l.get(0));
+                    isle(l.get(0));
+                }
+                bosBekle();
+            }
+
+            @Override public void onReadyForSpeech(Bundle b) { bip(); }
+            @Override public void onResults(Bundle b) { sonuc(b); }
+            @Override public void onError(int hata) { sonuc(null); }
+            @Override public void onBeginningOfSpeech() { }
+            @Override public void onRmsChanged(float r) { }
+            @Override public void onBufferReceived(byte[] b) { }
+            @Override public void onEndOfSpeech() { }
+            @Override public void onPartialResults(Bundle b) { }
+            @Override public void onEvent(int tur, Bundle b) { }
+        });
+        android.speech.SpeechRecognizer bu = simdi;
+        // Arka plan mikrofonu bıraksın
+        ana.postDelayed(() -> {
+            if (bu == simdi) bu.startListening(new Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                    .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                            android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                    .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, "tr-TR")
+                    .putExtra(android.speech.RecognizerIntent.EXTRA_CALLING_PACKAGE, getPackageName()));
+        }, 250);
+    }
+
+    private void bosBekle() {
+        sonIs = System.currentTimeMillis();
+        ana.removeCallbacks(bosKapat);
+        if (tekSefer) ana.postDelayed(bosKapat, 2000);
+    }
+
+    // Tek seferlik dinlemede iş bitince servis kapanır
+    private final Runnable bosKapat = new Runnable() {
+        @Override
+        public void run() {
+            if (bitti || !tekSefer) return;
+            if (konusuyor || simdiDinliyor) sonIs = System.currentTimeMillis();
+            else if (Komutlar.onayBekliyor() && System.currentTimeMillis() - sonIs > 1000) {
+                simdiDinle(); // "evet / hayır" için yeniden dinle
+                return;
+            } else if (System.currentTimeMillis() - sonIs > 15000) { // internetten cevap bekleme payı
+                stopSelf();
+                return;
+            }
+            ana.postDelayed(this, 1000);
+        }
+    };
+
     private void dinlemeyeBasla() {
         duraklat();
         if (!konusuyor && !bekletildi && dinleyici != null) bildirimGoster("\"Nöbetçi\" deyin, dinliyorum.");
@@ -223,14 +322,14 @@ public class DinlemeServisi extends Service implements Mikrofon.Dinleyen {
     /** Konuşurken ya da bekletilirken mikrofon tamamen kapatılır, sonra yeniden açılır. */
     private void duraklat() {
         ana.removeCallbacks(mikrofonAc);
-        if (bekletildi || konusuyor) mikrofonKapat();
+        if (bekletildi || konusuyor || simdiDinliyor) mikrofonKapat();
         else if (dinleyici == null) ana.postDelayed(mikrofonAc, 250);
     }
 
     private final Runnable mikrofonAc = this::mikrofonAc;
 
     private void mikrofonAc() {
-        if (bitti || bekletildi || konusuyor || model == null || dinleyici != null) return;
+        if (bitti || bekletildi || konusuyor || simdiDinliyor || model == null || dinleyici != null) return;
         try {
             if (tanima == null) tanima = new Recognizer(model, 16000f);
             tanima.reset();
@@ -810,6 +909,7 @@ public class DinlemeServisi extends Service implements Mikrofon.Dinleyen {
         unregisterReceiver(kurulum);
         otomasyon.durdur();
         mikrofonKapat();
+        if (simdi != null) simdi.destroy();
         odakBirak();
         tts.shutdown();
         super.onDestroy();

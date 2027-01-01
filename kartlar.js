@@ -33,7 +33,13 @@
   };
   window.muzik = function () {
     caliyor = !caliyor;
-    calistir(caliyor ? 'müziği devam ettir' : 'müziği durdur');
+    if (caliyor) {
+      if (window.__muzikBasladi) window.__muzikBasladi(); // önce video sussun, sonra müzik başlasın
+      setTimeout(function () { calistir('müziği devam ettir'); }, 350);
+    } else {
+      calistir('müziği durdur');
+      if (window.__muzikDurdu) setTimeout(window.__muzikDurdu, 800);
+    }
     yaz('cal', caliyor ? '⏸' : '▶');
   };
   var dinliyor = false;

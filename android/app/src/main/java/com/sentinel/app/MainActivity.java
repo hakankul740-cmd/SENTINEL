@@ -61,6 +61,7 @@ public class MainActivity extends Activity {
     private boolean izinSorulduMu;
     private boolean rehberIstendi;
     private boolean widgetSesi;
+    private long duraklamaZamani;
     private WebView web;
 
     @Override
@@ -100,6 +101,11 @@ public class MainActivity extends Activity {
             @JavascriptInterface
             public void ekranAcik(boolean acik) {
                 runOnUiThread(() -> web.setKeepScreenOn(acik));
+            }
+
+            @JavascriptInterface
+            public boolean muzikCaliyor() {
+                return Komutlar.muzikCaliyor(MainActivity.this);
             }
 
             @JavascriptInterface
@@ -744,12 +750,18 @@ public class MainActivity extends Activity {
         super.onPause();
         web.evaluateJavascript("window.__durdur && window.__durdur()", null); // kamerayı bırak
         web.onPause(); // arka planda video sesi devam etmesin
+        duraklamaZamani = System.currentTimeMillis();
     }
 
     @Override
     protected void onResume() {
         super.onResume();
+        // Videomuz dururken ses varsa başka bir uygulama çalıyordur
+        if (System.currentTimeMillis() - duraklamaZamani > 2000) {
+            Komutlar.muzikDurumu(((android.media.AudioManager) getSystemService(AUDIO_SERVICE)).isMusicActive());
+        }
         web.onResume();
+        web.evaluateJavascript("window.__sahneDevam && window.__sahneDevam()", null);
         web.evaluateJavascript("window.__devam && window.__devam()", null);
         dinlemeyiBaslat();
         gelenKomut();

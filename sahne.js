@@ -17,15 +17,47 @@
   v.src = govde.dataset.video;
   // Video gecikse ya da takılsa da arka plan siyah kalmasın
   govde.style.background = '#02060f url(' + govde.dataset.video.replace('.mp4', '.jpg') + ') center/cover no-repeat fixed';
+  // Müzik çalıyorsa video susar. Başka uygulama sesi alıp videoyu durdurursa da sesli devam etmez
+  var muzik = false, kesildi = false, kendim = false;
+  function yerelMuzik() {
+    var s = window.AndroidSes;
+    return !!(s && s.muzikCaliyor && s.muzikCaliyor());
+  }
+  // durdurup sessiz başlatmak ses odağını kesin olarak bırakır
+  function sessizeAl() {
+    kendim = true;
+    v.pause();
+    v.muted = true;
+    v.play().catch(function () {});
+    var gv = document.querySelector('#giris video');
+    if (gv) gv.muted = true;
+    setTimeout(function () { kendim = false; }, 300);
+  }
+  window.__muzikBasladi = function () { kesildi = true; sessizeAl(); };
+  window.__muzikDurdu = function () { muzik = kesildi = false; };
+  window.__sahneDevam = function () { kesildi = false; muzik = yerelMuzik(); };
+  v.addEventListener('pause', function () {
+    if (!kendim && !v.muted && !document.hidden && !v.ended) { kesildi = true; v.muted = true; }
+  });
+  muzik = yerelMuzik();
+  setInterval(function () {
+    var m = yerelMuzik();
+    if (muzik && !m) kesildi = false;
+    if (m && !muzik && !v.muted) sessizeAl();
+    muzik = m;
+  }, 700);
   var sonZaman = -1, takildi = 0;
   setInterval(function () {
     if (document.hidden) return;
     takildi = v.currentTime === sonZaman ? takildi + 1 : 0;
     sonZaman = v.currentTime;
-    if (takildi >= 3) { takildi = 0; v.classList.remove('hazir'); v.load(); }
+    if (takildi >= 3) {
+      takildi = 0; kendim = true; v.classList.remove('hazir'); v.load();
+      setTimeout(function () { kendim = false; }, 300);
+    }
     if (v.paused) v.play().catch(function () {});
   }, 1000);
-  v.muted = !!(govde.dataset.giris && window.__ilkAcilis);
+  v.muted = muzik || !!(govde.dataset.giris && window.__ilkAcilis);
   govde.prepend(v);
   var engelli = false; // tarayıcı sesli oynatmaya dokunmadan izin vermediyse
   v.play().catch(function () {
@@ -37,7 +69,7 @@
   // Mikrofon dinlerken, asistan konuşurken ve açılış videosu oynarken karakter sesi susar
   setInterval(function () {
     var s = window.AndroidSes;
-    v.muted = engelli || !!window.__dinliyor || !!window.__konusuyor || !!(s && s.konusuyorMu && s.konusuyorMu()) ||
+    v.muted = engelli || muzik || kesildi || !!window.__dinliyor || !!window.__konusuyor || !!(s && s.konusuyorMu && s.konusuyorMu()) ||
       !!document.getElementById('giris');
   }, 150);
   document.addEventListener('visibilitychange', function () { if (!document.hidden) v.play().catch(function () {}); });
@@ -56,6 +88,7 @@
     gv.onended = gv.onerror = kapat;
     g.lastChild.onclick = kapat;
     govde.appendChild(g);
+    gv.muted = muzik;
     gv.src = govde.dataset.giris;
     gv.play().catch(function () { gv.muted = true; gv.play().catch(kapat); });
   }
