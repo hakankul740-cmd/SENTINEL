@@ -605,9 +605,18 @@ public class MainActivity extends Activity {
     private android.speech.SpeechRecognizer tanima;
 
     /** Google penceresi açmadan dinler: yalnızca bip sesi duyulur. */
-    private void sessizDinle(Intent i) {
+    private void sessizDinle(Intent i, int deneme) {
         if (tanima != null) tanima.destroy();
-        tanima = android.speech.SpeechRecognizer.createSpeechRecognizer(this);
+        // İkinci denemede doğrudan Google'ın tanıma servisi kullanılır
+        android.content.ComponentName google = new android.content.ComponentName(
+                "com.google.android.googlequicksearchbox",
+                "com.google.android.voicesearch.serviceapi.GoogleRecognitionService");
+        boolean googleVar = !getPackageManager().queryIntentServices(
+                new Intent("android.speech.RecognitionService").setPackage(google.getPackageName()), 0).isEmpty();
+        tanima = deneme > 0 && googleVar
+                ? android.speech.SpeechRecognizer.createSpeechRecognizer(this, google)
+                : android.speech.SpeechRecognizer.createSpeechRecognizer(this);
+        final long basladi = System.currentTimeMillis();
         tanima.setRecognitionListener(new android.speech.RecognitionListener() {
             private boolean bitti;
 
@@ -638,7 +647,25 @@ public class MainActivity extends Activity {
 
             @Override
             public void onError(int hata) {
-                bitir(null);
+                if (bitti) return;
+                // Yeterince dinleyip söz duymadıysa olağan; hemen kapandıysa başka yol dene
+                boolean sessizlik = (hata == android.speech.SpeechRecognizer.ERROR_NO_MATCH
+                        || hata == android.speech.SpeechRecognizer.ERROR_SPEECH_TIMEOUT)
+                        && System.currentTimeMillis() - basladi > 4000;
+                if (sessizlik) {
+                    bitir(null);
+                    return;
+                }
+                bitti = true;
+                web.postDelayed(() -> {
+                    if (deneme == 0) {
+                        sessizDinle(i, 1);
+                    } else {
+                        Toast.makeText(MainActivity.this, "Sessiz dinleme çalışmadı (hata " + hata
+                                + "), Google penceresi açılıyor.", Toast.LENGTH_LONG).show();
+                        pencereyleDinle(i);
+                    }
+                }, 500);
             }
 
             @Override
@@ -669,7 +696,7 @@ public class MainActivity extends Activity {
         android.speech.SpeechRecognizer bu = tanima;
         web.postDelayed(() -> {
             if (bu == tanima) bu.startListening(i);
-        }, 250);
+        }, 450);
     }
 
     private void sesDinle() {
@@ -677,12 +704,15 @@ public class MainActivity extends Activity {
         servise(DinlemeServisi.BEKLET); // mikrofonu Google penceresine bırak
         Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "tr-TR")
-                .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 500);
+                .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "tr-TR");
         if (mikrofonIzni() && android.speech.SpeechRecognizer.isRecognitionAvailable(this)) {
-            sessizDinle(i.putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, getPackageName()));
+            sessizDinle(i.putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, getPackageName()), 0);
             return;
         }
+        pencereyleDinle(i);
+    }
+
+    private void pencereyleDinle(Intent i) {
         try {
             startActivityForResult(i, SES_ISTEGI);
         } catch (ActivityNotFoundException e) {

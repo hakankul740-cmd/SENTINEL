@@ -243,6 +243,11 @@ final class Komutlar {
             return "Şehrinizi kaydettim: " + sehir.group(1);
         }
         if (s.matches("günaydın( sentinel| nöbetçi)?")) return gunaydin();
+        // İkisi birlikte sorulunca
+        if (s.matches(".*\\bhava\\b.*") && s.matches(".*(^| )saat(i|in)?( |$).*")
+                && !s.matches(".*(\\d|alarm|zamanlayıcı|hatırlat|google|internette).*")) {
+            return "Saat " + new SimpleDateFormat("HH:mm", TR).format(new Date()) + ". " + hava(s);
+        }
         if (s.matches("(şu an )?saat (kaç|kaç oldu|kaçtır)|saati (söyle|oku)")) {
             return "Saat " + new SimpleDateFormat("HH:mm", TR).format(new Date()) + ".";
         }
@@ -271,12 +276,20 @@ final class Komutlar {
     private String durumRaporu() {
         BatteryManager b = (BatteryManager) c.getSystemService(Context.BATTERY_SERVICE);
         ConnectivityManager ag = (ConnectivityManager) c.getSystemService(Context.CONNECTIVITY_SERVICE);
-        NetworkCapabilities n = ag.getNetworkCapabilities(ag.getActiveNetwork());
-        boolean bagli = n != null && n.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED);
+        // Güvenlik duvarı (VPN) açıkken etkin ağ "doğrulanmamış" görünebildiği için tüm ağlara bakılır
+        boolean bagli = false;
+        for (android.net.Network biri : ag.getAllNetworks()) {
+            NetworkCapabilities n = ag.getNetworkCapabilities(biri);
+            if (n != null && n.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                    && n.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) bagli = true;
+        }
+        String sehir = ayar().getString("sehir", "");
+        String hava = sehir.isEmpty() ? "" : " " + tahmin(sehir, 0);
+        if (!sehir.isEmpty() && !hava.contains("alamadım")) bagli = true;
         return "Efendim, saat " + new SimpleDateFormat("HH:mm", TR).format(new Date())
                 + ". Pil yüzde " + b.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
                 + (b.isCharging() ? ", şarj oluyor" : "")
-                + (bagli ? ". İnternet bağlantısı var." : ". İnternet bağlantısı yok.");
+                + (bagli ? ". İnternet bağlantısı var." : ". İnternet bağlantısı yok.") + hava;
     }
 
     private String gunaydin() {
@@ -292,7 +305,8 @@ final class Komutlar {
     private String hava(String s) {
         StringBuilder yer = new StringBuilder();
         for (String k : s.split(" ")) {
-            if (!k.matches("hava.*|durum.*|nasıl.*|kaç|derece.*|bugün|yarın|bana|şu|an|anda|için|söyle|oku|ver|ne|olacak")) {
+            if (!k.matches("hava.*|durum.*|nasıl.*|kaç|kaçtır|derece.*|bugün|yarın|bana|şu|an|anda|için|söyle|söyler|misin|oku|ver|ne|nedir|olacak"
+                    + "|saat.*|ve|ile|hem|da|de|peki|lütfen|oldu")) {
                 yer.append(k).append(' ');
             }
         }
@@ -326,7 +340,7 @@ final class Komutlar {
         });
         t.start();
         try {
-            t.join(4000);
+            t.join(7000);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
